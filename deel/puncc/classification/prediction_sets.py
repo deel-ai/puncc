@@ -53,7 +53,9 @@ def lac_set() -> PredSetFunction:
     return _lac_set
 
 
-def raps_set(lambd: float = 0, k_reg: int = 1, rand: bool = True) -> PredSetFunction:
+def raps_set(
+    lambd: float = 0, k_reg: int = 1, rand: bool = True, random_state: int | None = None
+) -> PredSetFunction:
     """
     Return a Regularized Adaptive Prediction Sets (RAPS) function.
 
@@ -87,9 +89,20 @@ def raps_set(lambd: float = 0, k_reg: int = 1, rand: bool = True) -> PredSetFunc
     if k_reg < 0:
         raise ValueError(f"`k_reg` must be >= 0, got {k_reg}")
 
+    seed_generator = None
+
     def _raps_set(y_pred: TensorLike, quantile: float | TensorLike) -> list[TensorLike]:
+
+        nonlocal seed_generator
+
+        # Non set in factory to allow late setting of backend
+        if seed_generator is None and random_state is not None:
+            seed_generator = random.SeedGenerator(random_state)
+
         # Shuffle the predictions to break ties randomly
-        tie_break = random.uniform(ops.shape(y_pred), dtype=y_pred.dtype)
+        tie_break = random.uniform(
+            ops.shape(y_pred), dtype=y_pred.dtype, seed=seed_generator
+        )
         tie_order = ops.argsort(tie_break, axis=-1)
         shuffled_p = ops.take_along_axis(y_pred, tie_order, axis=-1)
         order = ops.argsort(-shuffled_p, axis=-1)
@@ -115,7 +128,7 @@ def raps_set(lambd: float = 0, k_reg: int = 1, rand: bool = True) -> PredSetFunc
         index_limit = ops.minimum(index_limit, K)
 
         if rand:
-            u = random.uniform(ops.shape(index_limit))
+            u = random.uniform(ops.shape(index_limit), seed=seed_generator)
 
             last_pos = ops.maximum(index_limit - 1, 0)
             last_pos_exp = ops.expand_dims(last_pos, axis=-1)
@@ -134,7 +147,7 @@ def raps_set(lambd: float = 0, k_reg: int = 1, rand: bool = True) -> PredSetFunc
     return _raps_set
 
 
-def aps_set(rand: bool = True) -> PredSetFunction:
+def aps_set(rand: bool = True, random_state: int | None = None) -> PredSetFunction:
     """
     Return an Adaptive Prediction Sets (APS) prediction set function.
     APS is equivalent to RAPS with zero regularization.
@@ -147,4 +160,4 @@ def aps_set(rand: bool = True) -> PredSetFunction:
     Returns:
         A function returning one tensor of selected class indices per sample.
     """
-    return raps_set(lambd=0, k_reg=1, rand=rand)
+    return raps_set(lambd=0, k_reg=1, rand=rand, random_state=random_state)

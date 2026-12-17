@@ -371,107 +371,6 @@ class ClassConditionalLAC(ClassConditionalSplitConformalMixin, LAC):
     """
 
 
-class APS(PresetSplitConformalPredictor):
-    """
-    Implementation of Adaptive Prediction Sets (APS).
-
-    This method constructs prediction sets by sorting class probabilities in descending order and accumulating
-    them until a conformal threshold is reached.
-
-    Unlike LAC, which evaluates each class probability independently, APS uses cumulative class probabilities
-    to adapt prediction set sizes to the uncertainty of the classification model.
-
-    Randomization is enabled by default to determine whether the last class should be included in the prediction set.
-
-    Args:
-        model: Predictive model returning class probabilities with shape (n_samples, n_classes).
-        fit_function: Optional custom function used to train the model.
-            Defaults to None.
-
-    Notes:
-        True class labels must be integer indices corresponding to the columns of the predicted probability matrix.
-
-        The predict() method returns a ConformalPrediction containing the class probabilities and a list of
-        prediction sets, each containing the indices of the selected classes.
-
-        Randomized tie-breaking is used when several classes have identical predicted probabilities.
-
-    Example::
-        import numpy as np
-
-        from sklearn.datasets import make_classification
-        from sklearn.model_selection import train_test_split
-        from sklearn.ensemble import RandomForestClassifier
-
-        from deel.puncc.classification import APS
-        from deel.puncc.metrics import (
-            classification_mean_coverage,
-            classification_mean_size,
-        )
-
-        # Generate a random classification problem
-        X, y = make_classification(
-            n_samples=1000,
-            n_features=4,
-            n_informative=2,
-            n_classes=3,
-            n_clusters_per_class=1,
-            random_state=0,
-            shuffle=False,
-        )
-
-        # Split data into train and test sets
-        X_train, X_test, y_train, y_test = train_test_split(
-            X, y, test_size=0.2, random_state=0
-        )
-
-        # Split training data into fit and calibration sets
-        X_fit, X_calib, y_fit, y_calib = train_test_split(
-            X_train, y_train, test_size=0.2, random_state=0
-        )
-
-        # Create a random forest classifier
-        rf_model = RandomForestClassifier(
-            n_estimators=100,
-            random_state=0,
-        )
-
-        # Adapt the classifier to return class probabilities
-        class ProbabilityPredictor:
-            def __init__(self, model):
-                self.model = model
-
-            def fit(self, X, y):
-                self.model.fit(X, y)
-                return self
-
-            def __call__(self, X):
-                return self.model.predict_proba(X)
-
-        predictor = ProbabilityPredictor(rf_model)
-
-        # Initialize the conformal predictor
-        cp = APS(model=predictor)
-
-        # Fit the model and calibrate separately
-        cp.fit(X_fit, y_fit)
-        cp.calibrate(X_calib, y_calib)
-
-        # Construct adaptive prediction sets for alpha = 20%
-        y_pred, set_pred = cp.predict(X_test, alpha=0.2)
-
-        # Compute marginal coverage and average prediction set size
-        coverage = classification_mean_coverage(y_test, set_pred)
-        size = classification_mean_size(set_pred)
-
-        print(f"Marginal coverage: {np.round(coverage, 2)}")
-        print(f"Average prediction set size: {np.round(size, 2)}")
-    """
-
-    nc_score_function = aps_score()
-    pred_set_function = aps_set(rand=True)
-
-
 class RAPS(SplitConformalPredictor):
     """
     Implementation of Regularized Adaptive Prediction Sets (RAPS).
@@ -590,12 +489,132 @@ class RAPS(SplitConformalPredictor):
         k_reg: int = 1,
         rand: bool = True,
         fit_function=None,
+        random_state: int | None = None,
     ):
-        nc_score_function = raps_score(lambd=lambd, k_reg=k_reg, rand=rand)
-        pred_set_function = raps_set(lambd=lambd, k_reg=k_reg, rand=rand)
+        nc_score_function = raps_score(
+            lambd=lambd, k_reg=k_reg, rand=rand, random_state=random_state
+        )
+        pred_set_function = raps_set(
+            lambd=lambd, k_reg=k_reg, rand=rand, random_state=random_state
+        )
+        self.random_state = random_state
         super().__init__(
             model,
             nc_score_function=nc_score_function,
             pred_set_function=pred_set_function,
             fit_function=fit_function,
+        )
+
+
+class APS(RAPS):
+    """
+    Implementation of Adaptive Prediction Sets (APS).
+
+    This method constructs prediction sets by sorting class probabilities in descending order and accumulating
+    them until a conformal threshold is reached.
+
+    Unlike LAC, which evaluates each class probability independently, APS uses cumulative class probabilities
+    to adapt prediction set sizes to the uncertainty of the classification model.
+
+    Randomization is enabled by default to determine whether the last class should be included in the prediction set.
+
+    Args:
+        model: Predictive model returning class probabilities with shape (n_samples, n_classes).
+        fit_function: Optional custom function used to train the model.
+            Defaults to None.
+
+    Notes:
+        True class labels must be integer indices corresponding to the columns of the predicted probability matrix.
+
+        The predict() method returns a ConformalPrediction containing the class probabilities and a list of
+        prediction sets, each containing the indices of the selected classes.
+
+        Randomized tie-breaking is used when several classes have identical predicted probabilities.
+
+    Example::
+        import numpy as np
+
+        from sklearn.datasets import make_classification
+        from sklearn.model_selection import train_test_split
+        from sklearn.ensemble import RandomForestClassifier
+
+        from deel.puncc.classification import APS
+        from deel.puncc.metrics import (
+            classification_mean_coverage,
+            classification_mean_size,
+        )
+
+        # Generate a random classification problem
+        X, y = make_classification(
+            n_samples=1000,
+            n_features=4,
+            n_informative=2,
+            n_classes=3,
+            n_clusters_per_class=1,
+            random_state=0,
+            shuffle=False,
+        )
+
+        # Split data into train and test sets
+        X_train, X_test, y_train, y_test = train_test_split(
+            X, y, test_size=0.2, random_state=0
+        )
+
+        # Split training data into fit and calibration sets
+        X_fit, X_calib, y_fit, y_calib = train_test_split(
+            X_train, y_train, test_size=0.2, random_state=0
+        )
+
+        # Create a random forest classifier
+        rf_model = RandomForestClassifier(
+            n_estimators=100,
+            random_state=0,
+        )
+
+        # Adapt the classifier to return class probabilities
+        class ProbabilityPredictor:
+            def __init__(self, model):
+                self.model = model
+
+            def fit(self, X, y):
+                self.model.fit(X, y)
+                return self
+
+            def __call__(self, X):
+                return self.model.predict_proba(X)
+
+        predictor = ProbabilityPredictor(rf_model)
+
+        # Initialize the conformal predictor
+        cp = APS(model=predictor)
+
+        # Fit the model and calibrate separately
+        cp.fit(X_fit, y_fit)
+        cp.calibrate(X_calib, y_calib)
+
+        # Construct adaptive prediction sets for alpha = 20%
+        y_pred, set_pred = cp.predict(X_test, alpha=0.2)
+
+        # Compute marginal coverage and average prediction set size
+        coverage = classification_mean_coverage(y_test, set_pred)
+        size = classification_mean_size(set_pred)
+
+        print(f"Marginal coverage: {np.round(coverage, 2)}")
+        print(f"Average prediction set size: {np.round(size, 2)}")
+    """
+
+    def __init__(
+        self,
+        model,
+        rand: bool = True,
+        fit_function=None,
+        random_state: int | None = None,
+    ):
+        super().__init__(
+            model,
+            lambd=0,
+            k_reg=1,
+            rand=rand,
+            fit_function=fit_function,
+            random_state=random_state,
         )

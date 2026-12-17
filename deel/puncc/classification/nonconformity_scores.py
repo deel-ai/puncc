@@ -50,7 +50,9 @@ def lac_score() -> NCScoreFunction:
     return _lac_score
 
 
-def raps_score(lambd: float = 0, k_reg: int = 1, rand: bool = True) -> NCScoreFunction:
+def raps_score(
+    lambd: float = 0, k_reg: int = 1, rand: bool = True, random_state: int | None = None
+) -> NCScoreFunction:
     """
     Return a Regularized Adaptive Prediction Sets (RAPS) score function.
 
@@ -86,13 +88,23 @@ def raps_score(lambd: float = 0, k_reg: int = 1, rand: bool = True) -> NCScoreFu
     if k_reg < 0:
         raise ValueError(f"`k_reg` must be >= 0, got {k_reg}")
 
+    seed_generator = None
+
     def _raps_score(y_pred: TensorLike, y_true: TensorLike) -> TensorLike:
+        nonlocal seed_generator
+
+        # Non set in factory to allow late setting of backend
+        if seed_generator is None and random_state is not None:
+            seed_generator = random.SeedGenerator(random_state)
+
         true_p = ops.squeeze(
             ops.take_along_axis(y_pred, y_true[..., None], axis=-1), axis=-1
         )
 
         # randomization for cases where multiple classes have the same probability as the true class
-        tie_break = random.uniform(ops.shape(y_pred), dtype=y_pred.dtype)
+        tie_break = random.uniform(
+            ops.shape(y_pred), dtype=y_pred.dtype, seed=seed_generator
+        )
         true_tie_break = ops.squeeze(
             ops.take_along_axis(tie_break, y_true[..., None], axis=-1), axis=-1
         )
@@ -108,7 +120,7 @@ def raps_score(lambd: float = 0, k_reg: int = 1, rand: bool = True) -> NCScoreFu
         rank = ops.sum(ops.cast(before_true, "int32"), axis=-1) + 1
         regul = lambd * ops.maximum(ops.cast(rank, true_p.dtype) - k_reg, 0)
         if rand:
-            u = random.uniform(ops.shape(true_p))
+            u = random.uniform(ops.shape(true_p), seed=seed_generator)
         else:
             u = ops.ones_like(true_p)
         return rho + u * true_p + regul
@@ -116,7 +128,7 @@ def raps_score(lambd: float = 0, k_reg: int = 1, rand: bool = True) -> NCScoreFu
     return _raps_score
 
 
-def aps_score(rand: bool = True) -> NCScoreFunction:
+def aps_score(rand: bool = True, random_state: int | None = None) -> NCScoreFunction:
     """
     Return an Adaptive Prediction Sets (APS) score function.
     APS is equivalent to RAPS with zero regularization.
@@ -132,4 +144,4 @@ def aps_score(rand: bool = True) -> NCScoreFunction:
     Notes:
         Equal class probabilities are randomly ordered even when ``rand`` is False.
     """
-    return raps_score(lambd=0, k_reg=1, rand=rand)
+    return raps_score(lambd=0, k_reg=1, rand=rand, random_state=random_state)

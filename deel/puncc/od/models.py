@@ -408,6 +408,13 @@ class BoxWiseODCP(_ODConformalPredictor):
 
             X_boxwise.extend([X] * len(aligned_prediction))
 
+        if not X_boxwise:
+            raise ValueError(
+                "Box-wise calibration requires at least one matched "
+                "prediction/target pair. No valid pair was found "
+                "in the calibration dataset."
+            )
+
         return CalibrationContext(
             X_calib=IndexableUserList(X_boxwise),
             y_pred=self.boxwise_prediction(ODPredictionSequence(predictions)),

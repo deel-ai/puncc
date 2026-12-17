@@ -352,8 +352,9 @@ class SklearnWrapper:
         model: Scikit-learn compatible estimator exposing ``fit`` and ``predict`` methods.
     """
 
-    def __init__(self, model) -> None:
+    def __init__(self, model, predict_method: str = "predict") -> None:
         self.model = model
+        self.predict_method = predict_method
 
     def fit(self, X: TensorLike, y: TensorLike) -> Self:
         """
@@ -387,8 +388,8 @@ class SklearnWrapper:
             Predictions represented using the active tensor backend.
         """
         X_np = ops.convert_to_numpy(X)
-        y_pred = self.model.predict(X_np)
-        return ops.convert_to_tensor(y_pred)
+        method = getattr(self.model, self.predict_method)
+        return ops.convert_to_tensor(method(X_np))
 
     def clone(self, clone_weights: bool = True) -> Self:
         """
@@ -400,7 +401,10 @@ class SklearnWrapper:
         Returns:
             A new wrapper containing the cloned estimator.
         """
-        return type(self)(clone_model(self.model, clone_weights=clone_weights))
+        return type(self)(
+            clone_model(self.model, clone_weights=clone_weights),
+            predict_method=self.predict_method,
+        )
 
     def __call__(self, X: TensorLike) -> TensorLike:
         return self.predict(X)
