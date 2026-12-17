@@ -529,21 +529,23 @@ class OpsBackendManager(SubmoduleManager):
 
         if q_is_scalar:
             idx = self.squeeze(idx, axis=0)
+            res = self.take(sorted_x, idx, axis=axis)
 
-        if self.ndim(sorted_x) == 1:
-            res = self.take(sorted_x, idx, axis=0)
-        else:
-            if not q_is_scalar:
-                idx = self.expand_dims(idx, axis=axis)
-            res = self.take_along_axis(sorted_x, idx, axis=axis)
-            if not keepdims and not q_is_scalar:
-                res = self.squeeze(res, axis=axis)
-
-        if keepdims:
-            if self.ndim(sorted_x) == 1 and not q_is_scalar:
-                res = self.expand_dims(res, axis=0)
-            elif q_is_scalar:
+            if keepdims:
                 res = self.expand_dims(res, axis=axis)
+
+        elif self.ndim(sorted_x) == 1:
+            res = self.take(sorted_x, idx, axis=0)
+
+            if keepdims:
+                res = self.expand_dims(res, axis=0)
+
+        else:
+            idx = self.expand_dims(idx, axis=axis)
+            res = self.take_along_axis(sorted_x, idx, axis=axis)
+
+            if not keepdims:
+                res = self.squeeze(res, axis=axis)
 
         return res
 
