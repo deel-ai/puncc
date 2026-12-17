@@ -21,13 +21,13 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-"""Metrics for object detection."""
+"""Object detection metrics accepting ODTarget or Torchvision-style annotations."""
 
 from __future__ import annotations
 from collections.abc import Iterable
 
 from deel.puncc.backend import ops
-from deel.puncc.od.base import ODPrediction, ODTarget
+from deel.puncc.od.base import ODPrediction, ODTargetLike, make_od_target
 from deel.puncc.od.matching import (
     AssignmentResult,
     check_assignment,
@@ -41,7 +41,7 @@ def _nan() -> TensorLike:
 
 def detection_recall(
     y_pred: ODPrediction,
-    y_true: ODTarget,
+    y_true: ODTargetLike,
     assignment: AssignmentResult,
 ) -> TensorLike:
     """Compute the fraction of target objects assigned to a prediction.
@@ -54,6 +54,7 @@ def detection_recall(
     Returns:
         Detection recall. Returns NaN if there are no target objects.
     """
+    y_true = make_od_target(y_true)
     if len(y_true) == 0:
         return _nan()
 
@@ -67,7 +68,7 @@ def detection_recall(
 
 def detection_precision(
     y_pred: ODPrediction,
-    y_true: ODTarget,
+    y_true: ODTargetLike,
     assignment: AssignmentResult,
 ) -> TensorLike:
     """Compute the fraction of predictions assigned to a target object.
@@ -93,7 +94,7 @@ def detection_precision(
 
 def mean_iou(
     y_pred: ODPrediction,
-    y_true: ODTarget,
+    y_true: ODTargetLike,
     assignment: AssignmentResult,
 ) -> TensorLike:
     """Compute the mean IoU of matched prediction-target pairs.
@@ -113,7 +114,7 @@ def mean_iou(
     if not assignment.pairs:
         return _nan()
 
-    ious = y_pred.pairwise_iou(y_true)
+    ious = y_pred.pairwise_iou(make_od_target(y_true))
 
     return ops.mean(
         ops.stack(
@@ -154,7 +155,7 @@ def _mean_gt_coverage(
 
 def box_coverage(
     y_pred: ODPrediction,
-    y_true: ODTarget,
+    y_true: ODTargetLike,
     assignment: AssignmentResult,
 ) -> TensorLike:
     """Compute the fraction of target boxes fully covered by their prediction.
@@ -170,6 +171,7 @@ def box_coverage(
         Fraction of fully covered target boxes. Returns NaN if there are no
         target objects.
     """
+    y_true = make_od_target(y_true)
     if len(y_true) == 0:
         return _nan()
 
@@ -187,7 +189,7 @@ def box_coverage(
 
 def pixel_coverage(
     y_pred: ODPrediction,
-    y_true: ODTarget,
+    y_true: ODTargetLike,
     assignment: AssignmentResult,
 ) -> TensorLike:
     """Compute the mean fraction of target area covered by assigned predictions.
@@ -203,6 +205,7 @@ def pixel_coverage(
     Returns:
         Mean target-area coverage. Returns NaN if there are no target objects.
     """
+    y_true = make_od_target(y_true)
     assignment = check_assignment(assignment)
 
     if len(y_true) == 0:
@@ -226,7 +229,7 @@ def pixel_coverage(
 
 def classification_coverage(
     y_pred: ODPrediction,
-    y_true: ODTarget,
+    y_true: ODTargetLike,
     assignment: AssignmentResult,
 ) -> TensorLike:
     """Compute coverage of target labels by prediction sets.
@@ -241,6 +244,7 @@ def classification_coverage(
     Returns:
         Classification coverage. Returns NaN if there are no target objects.
     """
+    y_true = make_od_target(y_true)
     assignment = check_assignment(assignment)
     prediction_sets = y_pred.prediction_sets
 
@@ -249,7 +253,10 @@ def classification_coverage(
         assignment,
         (
             ops.any(
-                prediction_sets[pred_idx] == ops.take(y_true.labels, true_idx, axis=0)
+                ops.equal(
+                    prediction_sets[pred_idx],
+                    ops.take(y_true.labels, true_idx, axis=0),
+                )
             )
             for true_idx, pred_idx in assignment.pairs
         ),
@@ -281,7 +288,7 @@ def mean_prediction_set_size(
 
 def joint_coverage(
     y_pred: ODPrediction,
-    y_true: ODTarget,
+    y_true: ODTargetLike,
     assignment: AssignmentResult,
 ) -> TensorLike:
     """Compute joint localization and classification coverage.
@@ -300,6 +307,7 @@ def joint_coverage(
     Returns:
         Joint coverage. Returns NaN if there are no target objects.
     """
+    y_true = make_od_target(y_true)
     assignment = check_assignment(assignment)
     prediction_sets = y_pred.prediction_sets
 
@@ -310,8 +318,10 @@ def joint_coverage(
             ops.logical_and(
                 y_pred[pred_idx].contains(y_true[true_idx]),
                 ops.any(
-                    prediction_sets[pred_idx]
-                    == ops.take(y_true.labels, true_idx, axis=0)
+                    ops.equal(
+                        prediction_sets[pred_idx],
+                        ops.take(y_true.labels, true_idx, axis=0),
+                    )
                 ),
             )
             for true_idx, pred_idx in assignment.pairs

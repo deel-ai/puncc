@@ -26,6 +26,7 @@ Object-detection losses for conformal risk control.
 Losses can be evaluated per image or per ground-truth box.
 Assignment-based losses support multiple predictions per ground truth.
 """
+
 from __future__ import annotations
 
 from abc import ABC
@@ -33,7 +34,12 @@ from collections.abc import Sequence
 
 from deel.puncc.backend.keras import ops
 from deel.puncc.typing import TensorLike
-from deel.puncc.od.base import ODPrediction, ODTarget
+from deel.puncc.od.base import (
+    ODPrediction,
+    ODTarget,
+    ODTargetLike,
+    make_od_target_sequence,
+)
 from deel.puncc.od.matching import (
     AssignmentResult,
     AsymmetricHausdorffDistance,
@@ -76,7 +82,7 @@ class ODLoss(ABC):
     def __call__(
         self,
         y_pred: Sequence[ODPrediction],
-        y_true: Sequence[ODTarget],
+        y_true: Sequence[ODTargetLike],
         assignments: Sequence[AssignmentResult | None] | None = None,
     ) -> TensorLike:
         """
@@ -86,7 +92,7 @@ class ODLoss(ABC):
             y_pred:
                 Sequence of object detection predictions, one per image.
             y_true:
-                Sequence of corresponding ground-truth annotations.
+                One ODTarget or mapping with ``boxes`` and ``labels`` per image.
             assignments:
                 Optional matching assignments, one per image.
                 Defaults to None.
@@ -98,6 +104,7 @@ class ODLoss(ABC):
         Notes:
             If no losses are produced, an empty float32 tensor is returned.
         """
+        y_true = make_od_target_sequence(y_true)
         assignments = [None] * len(y_pred) if assignments is None else assignments
 
         if self.boxwise:
@@ -399,8 +406,10 @@ class ClassificationCoverageLoss(ClassificationLoss):
             ops.cast(
                 ops.logical_not(
                     ops.any(
-                        y_pred.class_sets[pred_idx]
-                        == ops.take(y_true.labels, true_idx, axis=0)
+                        ops.equal(
+                            y_pred.class_sets[pred_idx],
+                            ops.take(y_true.labels, true_idx, axis=0),
+                        )
                     )
                 ),
                 "float32",
@@ -596,7 +605,10 @@ class JointCoverageLoss(ODLoss):
         for true_idx, pred_idx in assignment.pairs:
             loc_covered = y_pred[pred_idx].contains(y_true[true_idx])
             cls_covered = ops.any(
-                y_pred.class_sets[pred_idx] == ops.take(y_true.labels, true_idx, axis=0)
+                ops.equal(
+                    y_pred.class_sets[pred_idx],
+                    ops.take(y_true.labels, true_idx, axis=0),
+                )
             )
             pair_losses.append(
                 ops.cast(

@@ -75,7 +75,9 @@ from deel.puncc.od.base import (
     ODPrediction,
     ODPredictionSequence,
     ODTarget,
+    ODTargetLike,
     ODTargetSequence,
+    make_od_target_sequence,
 )
 from deel.puncc.backend import ops
 from deel.puncc.warnings import CalibrationWarning
@@ -127,13 +129,13 @@ class PunccODPredictor:
             ]
         )
 
-    def fit(self, X: Iterable[Any], y: ODTargetSequence, **kwargs: Any) -> Self:
+    def fit(self, X: Iterable[Any], y: Iterable[ODTargetLike], **kwargs: Any) -> Self:
         """
         Fit the underlying OD model to the given dataset.
 
         Args:
             X (Iterable[Any]): features
-            y (ODTargetSequence): targets
+            y: Annotations passed unchanged to the model's training method.
 
         Raises:
             NotImplementedError: if not fit method has been provided by the underlying OD model or the user.
@@ -194,6 +196,18 @@ class _ODConformalPredictor(ConformalPredictor):
         super().fit(*args, **kwargs)
         self.model = make_puncc_od_predictor(self.model)
         return self
+
+    def calibrate(
+        self, X_calib: Iterable[Any], y_calib: Iterable[ODTargetLike] | None = None
+    ) -> Self:
+        """Calibrate on images and a separate sequence of per-image annotations.
+
+        Each annotation is an ODTarget or a Torchvision-style mapping with
+        ``boxes`` (n, 4) in xyxy format and ``labels`` (n,).
+        """
+        if y_calib is not None:
+            y_calib = make_od_target_sequence(y_calib)
+        return super().calibrate(X_calib, y_calib)
 
     def project_prediction(self, prediction: ODPrediction) -> Any:
         """
@@ -891,17 +905,21 @@ class TripleConformalPredictor:
             "or a pair of ODPredictionSequence objects."
         )
 
-    def calibrate(self, X_calib: Iterable[Any], y_calib: ODTargetSequence) -> Self:
+    def calibrate(
+        self, X_calib: Iterable[Any], y_calib: Iterable[ODTargetLike]
+    ) -> Self:
         """
         Calibrate the TripleConformalPredictor using the provided calibration dataset.
 
         Args:
             X_calib (Iterable[Any]): The calibration features.
-            y_calib (ODTargetSequence): The calibration targets.
+            y_calib: One ODTarget or Torchvision-style mapping per image.
+                Mappings contain ``boxes`` (n, 4) in xyxy format and ``labels`` (n,).
 
         Returns:
             Self: The calibrated TripleConformalPredictor instance.
         """
+        y_calib = make_od_target_sequence(y_calib)
         _check_calibration_samples(X_calib, y_calib, require_y=True)
         self.reset_calibration()
         prediction = self.model(X_calib).filter_by_confidence(self.confidence_threshold)

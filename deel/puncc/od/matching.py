@@ -36,7 +36,7 @@ from scipy.optimize import linear_sum_assignment
 from deel.puncc import ops, random
 from deel.puncc.typing import TensorLike
 
-from deel.puncc.od.base import ODPrediction, ODTarget
+from deel.puncc.od.base import ODPrediction, ODTarget, ODTargetLike, make_od_target
 
 
 class MatchingDirection(StrEnum):
@@ -230,7 +230,7 @@ class AssignmentResult:
     def align_prediction_and_target(
         self,
         prediction: ODPrediction,
-        target: ODTarget,
+        target: ODTargetLike,
     ) -> tuple[ODPrediction, ODTarget]:
         """
         Align predicted and ground-truth boxes according to the assignment.
@@ -248,6 +248,7 @@ class AssignmentResult:
         Returns:
             A tuple containing the aligned ODPrediction and ODTarget.
         """
+        target = make_od_target(target)
         true_indices = [true_idx for true_idx, _ in self.pairs]
         pred_indices = [pred_idx for _, pred_idx in self.pairs]
         return prediction[pred_indices], target[true_indices]
@@ -309,7 +310,7 @@ class IoUDistance:
     def cost_matrix(
         self,
         y_pred: ODPrediction,
-        y_true: ODTarget,
+        y_true: ODTargetLike,
     ) -> TensorLike:
         """
         Compute the pairwise cost matrix based on Intersection over Union (IoU) between predicted
@@ -317,13 +318,13 @@ class IoUDistance:
 
         Args:
             y_pred (ODPrediction): Predicted bounding boxes.
-            y_true (ODTarget): Ground-truth bounding boxes.
+            y_true: Ground-truth bounding boxes and labels.
 
         Returns:
             TensorLike: A matrix of shape (n_true, n_pred) containing the pairwise costs, where each
             cost is defined as 1 - IoU.
         """
-        return ops.subtract(1.0, y_true.pairwise_iou(y_pred))
+        return ops.subtract(1.0, make_od_target(y_true).pairwise_iou(y_pred))
 
 
 class LACDistance:
@@ -335,18 +336,19 @@ class LACDistance:
     def cost_matrix(
         self,
         y_pred: ODPrediction,
-        y_true: ODTarget,
+        y_true: ODTargetLike,
     ) -> TensorLike:
         """
         Compute Pairwise classification cost matrix based on predicted class scores and ground-truth labels.
 
         Args:
             y_pred (ODPrediction): Predicted bounding boxes with class scores.
-            y_true (ODTarget): Ground-truth bounding boxes with labels.
+            y_true: Ground-truth bounding boxes and labels.
 
         Returns:
             TensorLike: Cost matrix of shape (n_true, n_pred).
         """
+        y_true = make_od_target(y_true)
         # (n_pred, n_classes) -> (n_classes, n_pred)
         scores_by_class = ops.transpose(
             y_pred.class_scores,
@@ -385,39 +387,31 @@ class AsymmetricHausdorffDistance:
     def cost_matrix(
         self,
         y_pred: ODPrediction,
-        y_true: ODTarget,
+        y_true: ODTargetLike,
     ) -> TensorLike:
         """
         Compute the asymmetric Hausdorff distance between predicted and ground-truth boxes.
 
         Args:
             y_pred (ODPrediction): Predicted bounding boxes.
-            y_true (ODTarget): Ground-truth bounding boxes.
+            y_true: Ground-truth bounding boxes and labels.
 
         Returns:
             TensorLike: A matrix of shape (n_true, n_pred) containing the asymmetric Hausdorff distances.
         """
+        y_true = make_od_target(y_true)
         true_x1, true_y1, true_x2, true_y2 = ops.split(y_true.coordinates, 4, axis=-1)
         pred_x1, pred_y1, pred_x2, pred_y2 = ops.split(y_pred.coordinates, 4, axis=-1)
 
-        pred_x1 = ops.expand_dims(pred_x1, axis=0)
-        pred_y1 = ops.expand_dims(pred_y1, axis=0)
-        pred_x2 = ops.expand_dims(pred_x2, axis=0)
-        pred_y2 = ops.expand_dims(pred_y2, axis=0)
+        # Broadcast (n_true, 1) against (1, n_pred) for all box pairs.
+        pred_x1 = ops.transpose(pred_x1)
+        pred_y1 = ops.transpose(pred_y1)
+        pred_x2 = ops.transpose(pred_x2)
+        pred_y2 = ops.transpose(pred_y2)
 
-        distances = ops.stack(
-            (
-                pred_x1 - true_x1,
-                pred_y1 - true_y1,
-                true_x2 - pred_x2,
-                true_y2 - pred_y2,
-            ),
-            axis=-1,
-        )
-
-        return ops.max(
-            distances,
-            axis=-1,
+        return ops.maximum(
+            ops.maximum(pred_x1 - true_x1, pred_y1 - true_y1),
+            ops.maximum(true_x2 - pred_x2, true_y2 - pred_y2),
         )
 
 
@@ -457,18 +451,19 @@ class MixedDistance:
     def cost_matrix(
         self,
         y_pred: ODPrediction,
-        y_true: ODTarget,
+        y_true: ODTargetLike,
     ) -> TensorLike:
         """
         Compute the mixed cost matrix combining localization and classification costs.
 
         Args:
             y_pred (ODPrediction): Predicted bounding boxes and class scores.
-            y_true (ODTarget): Ground-truth bounding boxes and labels.
+            y_true: Ground-truth bounding boxes and labels.
 
         Returns:
             TensorLike: A matrix of shape (n_true, n_pred) containing the mixed costs.
         """
+        y_true = make_od_target(y_true)
         loc = self.localization_distance.cost_matrix(
             y_pred,
             y_true,
@@ -696,8 +691,9 @@ class AssignmentStrategy:
                 axis=1,
             )
 
-            same_class = ops.expand_dims(y_true.labels, axis=1) == ops.expand_dims(
-                predicted_labels, axis=0
+            same_class = ops.equal(
+                ops.expand_dims(y_true.labels, axis=1),
+                ops.expand_dims(predicted_labels, axis=0),
             )
 
             valid_mask = (
@@ -711,7 +707,7 @@ class AssignmentStrategy:
     def assign(
         self,
         y_pred: ODPrediction,
-        y_true: ODTarget,
+        y_true: ODTargetLike,
     ) -> AssignmentResult:
         """
         Match predicted boxes with ground-truth objects.
@@ -723,12 +719,13 @@ class AssignmentStrategy:
             y_pred:
                 Object detection predictions for one image.
             y_true:
-                Ground-truth annotations for the same image.
+                An ODTarget or a mapping with ``boxes`` and ``labels`` for this image.
 
         Returns:
             An AssignmentResult containing the computed assignments, unmatched indices, and matching direction.
         """
 
+        y_true = make_od_target(y_true)
         n_true = len(y_true)
         n_pred = len(y_pred)
 

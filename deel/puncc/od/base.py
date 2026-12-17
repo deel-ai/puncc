@@ -23,11 +23,12 @@
 """
 Base components for object detection.
 """
+
 from __future__ import annotations
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from collections.abc import Callable
-from typing import ClassVar, Generic, Literal, Self, TypeVar
+from collections.abc import Callable, Iterable, Mapping
+from typing import ClassVar, Generic, Literal, Self, TypeAlias, TypeVar
 from deel.puncc.backend.keras import ops
 from deel.puncc.od.utils import IndexableUserList, IterableDataclassMixin
 from deel.puncc.typing import TensorLike
@@ -716,6 +717,29 @@ class ODTarget(BoxSequence[BoxTarget]):
             raise ValueError("labels must have shape (n_boxes,).")
 
 
+ODTargetLike: TypeAlias = ODTarget | Mapping[str, TensorLike]
+
+
+def make_od_target(target: ODTargetLike) -> ODTarget:
+    """Normalize one PUNCC or Torchvision-style annotation.
+
+    A mapping must contain ``boxes`` in xyxy format with shape (n, 4)
+    and ``labels`` with shape (n,). Additional fields are ignored.
+    Label IDs are preserved and should index the detector's class scores.
+    """
+    if isinstance(target, ODTarget):
+        return target
+    if not isinstance(target, Mapping):
+        raise TypeError("Expected an ODTarget or a mapping with 'boxes' and 'labels'.")
+    if "boxes" not in target or "labels" not in target:
+        raise ValueError("Each annotation must contain 'boxes' and 'labels'.")
+
+    return ODTarget(
+        coordinates=ops.convert_to_tensor(target["boxes"]),
+        labels=ops.convert_to_tensor(target["labels"]),
+    )
+
+
 T_OD = TypeVar("T_OD", bound=BoxSequence)
 
 
@@ -777,6 +801,15 @@ class ODTargetSequence(_ODSequence[ODTarget]):
         boxes = ops.concatenate(self.coordinates)
         labels = ops.concatenate(self.labels)
         return ODTarget(boxes, labels)
+
+
+def make_od_target_sequence(targets: Iterable[ODTargetLike]) -> ODTargetSequence:
+    """Normalize one annotation per image, preserving image order and empty targets."""
+    if isinstance(targets, ODTargetSequence):
+        return targets
+    if isinstance(targets, (Mapping, ODTarget)):
+        raise TypeError("Expected a sequence of annotations, one per image.")
+    return ODTargetSequence([make_od_target(target) for target in targets])
 
 
 class ODPredictionSequence(_ODSequence[ODPrediction]):
