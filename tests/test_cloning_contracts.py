@@ -58,7 +58,7 @@ def test_framework_rejection_and_sklearn_reset():
 
 
 def test_torch_copies_parameters_and_buffers():
-    import torch
+    torch = pytest.importorskip("torch")
 
     model = torch.nn.Linear(2, 1)
     with torch.no_grad():
@@ -121,7 +121,6 @@ def test_framework_clone_errors_keep_the_original_cause(monkeypatch):
     import keras
     import sklearn.base
     from sklearn.linear_model import LinearRegression
-    import torch
 
     def fail(model):
         raise ValueError("unsupported configuration")
@@ -136,6 +135,10 @@ def test_framework_clone_errors_keep_the_original_cause(monkeypatch):
             cloner(model)
         assert isinstance(error.value.__cause__, ValueError)
 
+
+def test_torch_clone_failure_raises_model_cloning_error(monkeypatch):
+    torch = pytest.importorskip("torch")
+
     class Uncopyable(torch.nn.Module):
         def __deepcopy__(self, memo):
             raise ValueError("unsupported configuration")
@@ -147,7 +150,7 @@ def test_framework_clone_errors_keep_the_original_cause(monkeypatch):
 
 
 def test_huggingface_torch_clone_uses_config_device_and_mode(monkeypatch):
-    import torch
+    torch = pytest.importorskip("torch")
 
     class HFModel(torch.nn.Module):
         def __init__(self, config):

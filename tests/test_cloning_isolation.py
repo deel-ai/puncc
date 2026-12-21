@@ -1,6 +1,7 @@
 """Exercise training and mutation after native model cloning."""
 
 import numpy as np
+import pytest
 
 from deel.puncc.cloning import clone_model
 
@@ -33,7 +34,7 @@ def test_sklearn_training_and_mutation_do_not_affect_other_models():
 
 
 def test_torch_training_isolates_parameters_gradients_and_buffers():
-    import torch
+    torch = pytest.importorskip("torch")
 
     reference = torch.nn.Sequential(
         torch.nn.Linear(2, 2), torch.nn.BatchNorm1d(2), torch.nn.Linear(2, 1)
