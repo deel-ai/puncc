@@ -24,7 +24,6 @@
 Optimization tools for CRC.
 """
 
-
 from __future__ import annotations
 
 from abc import ABC, abstractmethod

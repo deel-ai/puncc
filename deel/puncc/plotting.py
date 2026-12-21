@@ -366,9 +366,7 @@ def draw_bounding_box(
     if box is not None:
         # Draw the actual bounding box
         im_with_rectangle = ImageDraw.Draw(im)
-        im_with_rectangle.rounded_rectangle(
-            box, outline=color, width=2, radius=1
-        )
+        im_with_rectangle.rounded_rectangle(box, outline=color, width=2, radius=1)
         # Draw the label
         im_with_rectangle.text(
             (box[0] + 3, box[1]), label, fill=color, stroke_fill=color

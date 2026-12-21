@@ -23,6 +23,7 @@
 """
 This module implements usual conformal regression wrappers.
 """
+
 from deel.puncc.core.nonconformity_scores import absolute_difference
 from deel.puncc.regression.nonconformity_scores import cqr_score
 from deel.puncc.regression.prediction_sets import (

@@ -24,7 +24,6 @@
 Bounding-box prediction set functions for conformal object detection.
 """
 
-
 from typing import Any
 from deel.puncc.typing import TensorLike, PredSetFunction
 from deel.puncc import ops

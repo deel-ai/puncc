@@ -23,4 +23,5 @@
 """
 Conformal anomaly detection methods
 """
+
 from deel.puncc.anomaly_detection.split import SplitCAD

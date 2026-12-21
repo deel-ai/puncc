@@ -23,6 +23,7 @@
 """
 Conformal regression methods
 """
+
 from deel.puncc.regression.split import (
     SplitConformalRegression,
     CQR,

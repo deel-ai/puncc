@@ -121,9 +121,7 @@ flat_median = ops.weighted_quantile(
     axis=None,
 )
 check(flat_median, 4.0, ())
-""".replace(
-        "BACKEND", repr(backend)
-    )
+""".replace("BACKEND", repr(backend))
 
     env = os.environ.copy()
     env["KERAS_BACKEND"] = backend

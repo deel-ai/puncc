@@ -116,9 +116,9 @@ def rand_anomaly_detection_data():
     from sklearn.datasets import make_moons
 
     # First, we generate the two moons dataset
-    dataset = 4 * make_moons(n_samples=1000, noise=0.05, random_state=0)[
-        0
-    ] - np.array([0.5, 0.25])
+    dataset = 4 * make_moons(n_samples=1000, noise=0.05, random_state=0)[0] - np.array(
+        [0.5, 0.25]
+    )
 
     # Generate uniformly new data point
     rng = np.random.RandomState(42)
