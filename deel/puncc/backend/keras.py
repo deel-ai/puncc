@@ -191,9 +191,7 @@ class BackendManager:
     def __getattr__(self, name: str):
         if self._keras is None:
             if not is_backend_locked() and "keras" not in sys.modules:
-                return _DeferredBackendOperation(
-                    name=name, backend_manager=self
-                )
+                return _DeferredBackendOperation(name=name, backend_manager=self)
             self._load_keras()
         return getattr(self.module, name)
 
@@ -414,7 +412,9 @@ class OpsBackendManager(SubmoduleManager):
         Raises:
             NoBackendSpecifiedError: If no backend has been selected yet.
         """
-        if get_backend() is None:  # pragma: no cover - decorator requires a backend first
+        if (
+            get_backend() is None
+        ):  # pragma: no cover - decorator requires a backend first
             raise NoBackendSpecifiedError()
         return type(self.array(0.0))
 
@@ -457,9 +457,7 @@ class OpsBackendManager(SubmoduleManager):
         return self.reshape(idx, (-1,))
 
     @set_backend_on_first_call
-    def setdiff1d(
-        self, a: TensorLike, b: TensorLike, assume_unique: bool = False
-    ):
+    def setdiff1d(self, a: TensorLike, b: TensorLike, assume_unique: bool = False):
         """
         Return values present in ``a`` and absent from ``b``.
 

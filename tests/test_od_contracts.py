@@ -14,19 +14,18 @@ from tests._utils import tensor, to_numpy
 
 def prediction(empty=False, sets=True):
     n = 0 if empty else 2
+    labels = [tensor([i], "int32") for i in range(n)]
     return base.ODPrediction(
         tensor(np.array([[0, 0, 2, 2], [4, 4, 6, 6]], dtype=np.float32)[:n]),
         tensor(np.array([[0.75, 0.25], [0.25, 0.75]], dtype=np.float32)[:n]),
         tensor(np.array([0.75, 0.25], dtype=np.float32)[:n]),
-        [tensor([0], "int32"), tensor([1], "int32")][:n] if sets else None,
+        base.PredictionSetSequence(labels) if sets else None,
     )
 
 
 def target(empty=False):
     p = prediction(empty)
-    return base.ODTarget(
-        p.coordinates, tensor([] if empty else [0, 1], "int32")
-    )
+    return base.ODTarget(p.coordinates, tensor([] if empty else [0, 1], "int32"))
 
 
 def test_box_properties_mutations_and_empty_intersection():
@@ -46,16 +45,12 @@ def test_box_properties_mutations_and_empty_intersection():
         ("y2", 6),
     ]:
         np.testing.assert_array_equal(to_numpy(getattr(box, attr)), expected)
-    assert not box.is_empty and box.equals(
-        base.Box(tensor([1, 2, 3, 6], "float32"))
-    )
+    assert not box.is_empty and box.equals(base.Box(tensor([1, 2, 3, 6], "float32")))
     box.xywh = tensor([0, 0, 2, 3], "float32")
     np.testing.assert_array_equal(to_numpy(box.xyxy), [0, 0, 2, 3])
     box.xyxy = tensor([0, 0, 1, 1], "float32")
     assert box.extend(0.5, inplace=True) is box
-    assert box.intersection(
-        base.Box(tensor([10, 10, 12, 12], "float32"))
-    ).is_empty
+    assert box.intersection(base.Box(tensor([10, 10, 12, 12], "float32"))).is_empty
     with pytest.raises(ValueError, match="preserve"):
         box.xyxy = tensor([[0, 0, 1, 1]], "float32")
     with pytest.raises(ValueError, match="shape"):
@@ -70,10 +65,12 @@ def test_prediction_filter_concat_and_sequences():
     np.testing.assert_array_equal(to_numpy(p[0].prediction_set), [0])
     assert len(p.filter_by_confidence(0.5)) == 1 and len(p) == 2
     assert p.filter_by_confidence(0.5, inplace=True) is p and len(p) == 1
-    assert len(sum([p, p])) == 2
+    combined = sum([p, p], start=0)
+    assert isinstance(combined, base.ODPrediction)
+    assert len(combined) == 2
     assert len(p.__radd__(p)) == 2
     with pytest.raises(ValueError, match="only one"):
-        p + prediction(sets=False)
+        _ = p + prediction(sets=False)
     seq = base.ODPredictionSequence([prediction(), prediction(empty=True)])
     assert len(seq.boxwise()) == 2
     assert len(seq.confidences) == len(seq.class_scores) == 2
@@ -82,9 +79,7 @@ def test_prediction_filter_concat_and_sequences():
     assert base.make_od_target_sequence(base.ODTargetSequence([target()]))[
         0
     ].labels.shape == (2,)
-    assert base.ODTargetSequence(
-        [target(), target()]
-    ).boxwise().coordinates.shape == (
+    assert base.ODTargetSequence([target(), target()]).boxwise().coordinates.shape == (
         4,
         4,
     )
@@ -92,9 +87,7 @@ def test_prediction_filter_concat_and_sequences():
         with pytest.raises(ValueError, match="empty"):
             seq.boxwise()
     with pytest.raises(ValueError, match="only some"):
-        base.ODPredictionSequence(
-            [prediction(), prediction(sets=False)]
-        ).boxwise()
+        base.ODPredictionSequence([prediction(), prediction(sets=False)]).boxwise()
 
 
 @pytest.mark.parametrize(
@@ -120,8 +113,12 @@ def test_prediction_shape_contracts():
         base.BoxPrediction(p.coordinates[0], tensor([[1, 2]]), p.confidences[0])
     with pytest.raises(ValueError, match="n_boxes"):
         base.ODTarget(p.coordinates, tensor([0]))
+
+
+@pytest.mark.parametrize("single", [target(), {"boxes": [], "labels": []}])
+def test_target_sequence_rejects_a_single_annotation(single):
     with pytest.raises(TypeError, match="sequence"):
-        base.make_od_target_sequence(target())
+        base.make_od_target_sequence(single)
 
 
 @pytest.mark.parametrize("direction", list(matching.MatchingDirection))
@@ -179,9 +176,7 @@ def test_assignment_guards_distances_and_matchers():
     ]:
         assert matcher.match(tensor(np.empty((0, 2)), "float32")) == []
         assert (
-            matcher.match(
-                tensor([[1, 2]], "float32"), tensor([[False, False]], "bool")
-            )
+            matcher.match(tensor([[1, 2]], "float32"), tensor([[False, False]], "bool"))
             == []
         )
         assert matcher.match(
@@ -189,7 +184,9 @@ def test_assignment_guards_distances_and_matchers():
             tensor([[False, True], [True, False]], "bool"),
         ) == [(0, 1), (1, 0)]
     result = matching.AssignmentStrategy(
-        direction="pred_to_true", iou_threshold=0.5, class_matching=True
+        direction=matching.MatchingDirection.PRED_TO_TRUE,
+        iou_threshold=0.5,
+        class_matching=True,
     ).assign(p, t)
     assert result.pairs == [(0, 0), (1, 1)]
 
@@ -231,9 +228,7 @@ def test_loss_pair_aggregation_and_unmatched_boxes():
     np.testing.assert_allclose(
         to_numpy(
             ops.stack(
-                loss._aggregate_pair_losses(
-                    assignment, [tensor(0.75), tensor(0.25)]
-                )
+                loss._aggregate_pair_losses(assignment, [tensor(0.75), tensor(0.25)])
             )
         ),
         [0.25, 1],
@@ -304,9 +299,7 @@ def test_detection_metrics_empty_and_perfect(metric):
 
 
 def test_detection_metrics_sizes():
-    assert np.isnan(
-        to_numpy(metrics.mean_prediction_set_size(prediction(True)))
-    )
+    assert np.isnan(to_numpy(metrics.mean_prediction_set_size(prediction(True))))
     assert np.isnan(to_numpy(metrics.mean_box_area(prediction(True))))
     assert float(to_numpy(metrics.mean_prediction_set_size(prediction()))) == 1
     assert float(to_numpy(metrics.mean_box_area(prediction()))) == 4
@@ -333,8 +326,7 @@ def test_od_adapter_and_crc_context_units():
     sequence = base.ODPredictionSequence([p])
     adapter = models.PunccODPredictor(lambda X: sequence)
     assert (
-        adapter([0]) is sequence
-        and models.make_puncc_od_predictor(adapter) is adapter
+        adapter([0]) is sequence and models.make_puncc_od_predictor(adapter) is adapter
     )
     with pytest.raises(NotImplementedError):
         adapter.fit([0], [target()])
@@ -383,5 +375,19 @@ def test_od_adapter_and_crc_context_units():
     )
     with pytest.raises(ValueError, match="At least one"):
         models.TripleConformalPredictor(adapter)
-    with pytest.raises(TypeError, match="produce either"):
-        models.TripleConformalPredictor._merge_prediction_sets(None, sequence)
+
+
+@pytest.mark.parametrize("invalid", [None, (base.ODPredictionSequence([]),) * 2])
+def test_triple_rejects_non_sequence_localization(invalid):
+    sequence = base.ODPredictionSequence([])
+    with pytest.raises(TypeError, match="must produce an ODPredictionSequence"):
+        models.TripleConformalPredictor._merge_prediction_sets(invalid, sequence)
+
+
+def test_triple_rejects_different_numbers_of_images():
+    localization = base.ODPredictionSequence([prediction()])
+    classification = base.ODPredictionSequence([])
+    with pytest.raises(ValueError, match="zip"):
+        models.TripleConformalPredictor._merge_prediction_sets(
+            localization, classification
+        )

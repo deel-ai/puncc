@@ -25,7 +25,7 @@ This module implements conformal object detection methods.
 """
 
 from collections.abc import Iterable
-from typing import Any
+from typing import Any, Generic, TypeVar
 from deel.puncc.core.conformal import ConformalPrediction
 from deel.puncc.core.split import SplitConformalPredictor
 from deel.puncc.od.base import BoxExtensionMode
@@ -37,9 +37,10 @@ from deel.puncc.od.nonconformity_scores import (
 from deel.puncc.od.prediction_sets import constant_bbox, scaled_bbox
 from deel.puncc.corrections import AlphaCorrection, bonferroni
 
+_BoxOutput = TypeVar("_BoxOutput", bound=TensorLike)
 
-# TODO : passer d'une conformalization de regression 4D à une conformalization d'OD localization
-class SplitBoxWise(SplitConformalPredictor):
+
+class SplitBoxWise(SplitConformalPredictor, Generic[_BoxOutput]):
     """
     Implementation of box-wise conformal object detection.
 
@@ -62,8 +63,11 @@ class SplitBoxWise(SplitConformalPredictor):
         By default, Bonferroni correction is applied across the four
         bounding-box coordinates.
 
-        The returned prediction set has shape (n_samples, 4, 2).
-        Its last dimension contains the inner and outer conformal bounds.
+    For a tensor predictor, the returned bounds have shape (n_samples, 4, 2).
+    The last dimension contains the inner and outer coordinates, respectively.
+    The signed scores target containment by the outer box. When composed with
+    ``ODLocalizationMixin`` and ``BoxWiseODCP``, only these outer coordinates
+    are stored in the per-image conformal detections.
 
     .. _example splitboxwise:
 
@@ -142,7 +146,7 @@ class SplitBoxWise(SplitConformalPredictor):
 
     def __init__(
         self,
-        model: Predictor | PredictorLike,
+        model: Predictor[_BoxOutput] | PredictorLike[_BoxOutput],
         *,
         box_extension_mode: BoxExtensionMode | str = BoxExtensionMode.ADDITIVE,
         fit_function: FitFunction | None = None,
@@ -172,10 +176,7 @@ class SplitBoxWise(SplitConformalPredictor):
         alpha: float | TensorLike,
         *,
         alpha_correction: AlphaCorrection | None = bonferroni(4),
-    ) -> ConformalPrediction[
-        TensorLike,
-        TensorLike,
-    ]:
+    ) -> ConformalPrediction[_BoxOutput, _BoxOutput]:
         return super().predict(
             X_test,
             alpha,

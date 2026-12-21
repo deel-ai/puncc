@@ -60,9 +60,7 @@ class BoxExtensionMode(StrEnum):
         return boxes + ops.array([-value, -value, value, value])
 
     @staticmethod
-    def multiplicative_processing(
-        boxes: TensorLike, value: float
-    ) -> TensorLike:
+    def multiplicative_processing(boxes: TensorLike, value: float) -> TensorLike:
         """
         Extend bounding boxes by a factor of their width and height.
 
@@ -171,9 +169,7 @@ class BoxTensorOpsMixin:
     def xyxy(self, new_box: TensorLike):
         new_box = ops.array(new_box)
         if ops.shape(new_box) != ops.shape(self.coordinates):
-            raise ValueError(
-                "New coordinates must preserve the existing shape."
-            )
+            raise ValueError("New coordinates must preserve the existing shape.")
         self.coordinates = new_box
 
     @property
@@ -379,9 +375,7 @@ TBox = TypeVar("TBox", bound=Box)
 
 
 @dataclass(slots=True, eq=False)
-class BoxSequence(
-    BoxTensorOpsMixin, IterableDataclassMixin[TBox], Generic[TBox]
-):
+class BoxSequence(BoxTensorOpsMixin, IterableDataclassMixin[TBox], Generic[TBox]):
     """
     Collection of bounding boxes for a single image.
 
@@ -464,9 +458,7 @@ class BoxSequence(
             the intersection-over-area values.
         """
         intersection = self.pairwise_intersection_area(other)
-        return intersection / ops.maximum(
-            ops.expand_dims(other.area, axis=0), 1e-12
-        )
+        return intersection / ops.maximum(ops.expand_dims(other.area, axis=0), 1e-12)
 
 
 @dataclass(slots=True, eq=False)
@@ -565,14 +557,9 @@ class ODPrediction(BoxSequence[BoxPrediction]):
             ops.ndim(self.class_scores) != 2
             or ops.shape(self.class_scores)[0] != n_boxes
         ):
-            raise ValueError(
-                "class_scores must have shape (n_boxes, n_classes)."
-            )
+            raise ValueError("class_scores must have shape (n_boxes, n_classes).")
 
-        if (
-            ops.ndim(self.confidences) != 1
-            or ops.shape(self.confidences)[0] != n_boxes
-        ):
+        if ops.ndim(self.confidences) != 1 or ops.shape(self.confidences)[0] != n_boxes:
             raise ValueError("confidences must have shape (n_boxes,).")
 
         if self.class_sets is not None:
@@ -626,15 +613,11 @@ class ODPrediction(BoxSequence[BoxPrediction]):
             )
 
         return ODPrediction(
-            coordinates=ops.concatenate(
-                (self.coordinates, other.coordinates), axis=0
-            ),
+            coordinates=ops.concatenate((self.coordinates, other.coordinates), axis=0),
             class_scores=ops.concatenate(
                 (self.class_scores, other.class_scores), axis=0
             ),
-            confidences=ops.concatenate(
-                (self.confidences, other.confidences), axis=0
-            ),
+            confidences=ops.concatenate((self.confidences, other.confidences), axis=0),
             class_sets=class_sets,
         )
 
@@ -729,9 +712,7 @@ class ODTarget(BoxSequence[BoxTarget]):
     labels: TensorLike  # (n_true,)
 
     def __post_init__(self):
-        super(
-            ODTarget, self
-        ).__post_init__()  # pylint: disable=super-with-arguments
+        super(ODTarget, self).__post_init__()  # pylint: disable=super-with-arguments
         if ops.ndim(self.labels) != 1 or ops.shape(self.labels)[0] != len(self):
             raise ValueError("labels must have shape (n_boxes,).")
 
@@ -749,9 +730,7 @@ def make_od_target(target: ODTargetLike) -> ODTarget:
     if isinstance(target, ODTarget):
         return target
     if not isinstance(target, Mapping):
-        raise TypeError(
-            "Expected an ODTarget or a mapping with 'boxes' and 'labels'."
-        )
+        raise TypeError("Expected an ODTarget or a mapping with 'boxes' and 'labels'.")
     if "boxes" not in target or "labels" not in target:
         raise ValueError("Each annotation must contain 'boxes' and 'labels'.")
 

@@ -26,6 +26,7 @@ Base wrapper for Object Detection models and conformal prediction methods.
 
 from __future__ import annotations
 
+from abc import ABC
 from dataclasses import replace
 from typing import (
     Any,
@@ -34,6 +35,7 @@ from typing import (
     Self,
     Sequence,
     Protocol,
+    TypeAlias,
     runtime_checkable,
 )
 import warnings
@@ -46,7 +48,7 @@ from deel.puncc.core.conformal import (
     _check_calibration_samples,
 )
 from deel.puncc.core.predictors import make_predictor
-from deel.puncc.core.CRC import CRC
+from deel.puncc.core.CRC import CRC, Postprocessor
 from deel.puncc.core.calibration import CalibrationContext
 from deel.puncc.classification.prediction_sets import lac_set
 from deel.puncc.core.splitters import BaseSplitter, RandomSplitter
@@ -82,25 +84,19 @@ from deel.puncc.od.base import (
 from deel.puncc.backend import ops
 from deel.puncc.warnings import CalibrationWarning
 
-
-@runtime_checkable
-class ODPredictor(
-    Predictor[Sequence[tuple[TensorLike, TensorLike, TensorLike]]], Protocol
-):
-    """
-    An Object Detection predictor is a predictor that takes as input a sequence of features and returns a
-    sequence of predictions (tuples of boxes, classes scores and confidences).
-    """
+_DetectorOutput: TypeAlias = (
+    Sequence[tuple[TensorLike, TensorLike, TensorLike]] | ODPredictionSequence
+)
 
 
 @runtime_checkable
-class ODPredictorLike(
-    PredictorLike[Sequence[tuple[TensorLike, TensorLike, TensorLike]]], Protocol
-):
-    """
-    An object detection predictor that exposes a "predict" method that takes as input a sequence of
-    features and returns a sequence of predictions (tuples of boxes, classes scores and confidences).
-    """
+class ODPredictor(Predictor[_DetectorOutput], Protocol):
+    """Callable returning per-image (boxes, scores, confidences) tuples or OD predictions."""
+
+
+@runtime_checkable
+class ODPredictorLike(PredictorLike[_DetectorOutput], Protocol):
+    """Detector exposing the same outputs as ODPredictor through a predict method."""
 
 
 class PunccODPredictor:
@@ -176,7 +172,7 @@ def make_puncc_od_predictor(model: Any) -> PunccODPredictor:
     )
 
 
-class _ODConformalPredictor(ConformalPredictor):
+class _ODConformalPredictor(ConformalPredictor, ABC):
     prediction_attr_name: ClassVar[str]
     target_attr_name: ClassVar[str]
     prediction_set_attr_name: ClassVar[str]
@@ -192,7 +188,7 @@ class _ODConformalPredictor(ConformalPredictor):
         super().__init__(model=model, fit_function=fit_function, **kwargs)
         self.model = make_puncc_od_predictor(self.model)
 
-    def fit(self, *args, **kwargs) -> Self:
+    def fit(self, *args: Any, **kwargs: Any) -> Self:
         super().fit(*args, **kwargs)
         self.model = make_puncc_od_predictor(self.model)
         return self
@@ -209,7 +205,13 @@ class _ODConformalPredictor(ConformalPredictor):
             y_calib = make_od_target_sequence(y_calib)
         return super().calibrate(X_calib, y_calib)
 
-    def project_prediction(self, prediction: ODPrediction) -> Any:
+    def predict(
+        self, X_test: Iterable[Any], alpha: float | TensorLike, **kwargs: Any
+    ) -> ConformalPrediction[ODPredictionSequence, ODPredictionSequence]:
+        """Return raw and conformal detections, preserving the method's alpha correction."""
+        return super().predict(X_test, alpha, **kwargs)
+
+    def project_prediction(self, prediction: ODPrediction) -> TensorLike:
         """
         Project the prediction to the relevant attribute for conformal prediction.
 
@@ -217,12 +219,12 @@ class _ODConformalPredictor(ConformalPredictor):
             prediction (ODPrediction): object detection prediction
 
         Returns:
-            Any: The relevant attribute of the prediction for conformal
+            TensorLike: The relevant attribute of the prediction for conformal
             prediction (e.g., class scores, coordinates, etc.)
         """
         return getattr(prediction, self.prediction_attr_name)
 
-    def project_target(self, target: ODTarget) -> Any:
+    def project_target(self, target: ODTarget) -> TensorLike:
         """
         Project the target to the relevant attribute for conformal prediction.
 
@@ -230,7 +232,7 @@ class _ODConformalPredictor(ConformalPredictor):
             target (ODTarget): object detection target
 
         Returns:
-            Any: The relevant attribute of the target for conformal prediction (e.g., labels, coordinates, etc.)
+            TensorLike: The relevant target attribute (e.g., labels or coordinates).
         """
         return getattr(target, self.target_attr_name)
 
@@ -265,6 +267,10 @@ class _ODConformalPredictor(ConformalPredictor):
             )
         return calibration_context
 
+    def project_prediction_set(self, prediction_set: Any) -> Any:
+        """Convert one image's conformal output to the field stored on ODPrediction."""
+        return prediction_set
+
     def build_od_prediction_set(
         self, prediction: ODPredictionSequence, prediction_set: Sequence[Any]
     ) -> ODPredictionSequence:
@@ -279,15 +285,11 @@ class _ODConformalPredictor(ConformalPredictor):
             ODPredictionSequence: A new ODPredictionSequence with the prediction sets added
             to the relevant attribute (e.g., class_sets, coordinates, etc.) of each prediction.
         """
+        field = self.prediction_set_attr_name
         return ODPredictionSequence(
             [
-                replace(
-                    prediction_i,
-                    **{self.prediction_set_attr_name: prediction_set_i},
-                )
-                for prediction_i, prediction_set_i in zip(
-                    prediction, prediction_set, strict=True
-                )
+                replace(pred, **{field: self.project_prediction_set(image_set)})
+                for pred, image_set in zip(prediction, prediction_set, strict=True)
             ]
         )
 
@@ -303,51 +305,15 @@ class ODClassificationMixin:
 
 
 class ODLocalizationMixin:
-    """
-    Mixin for object detection conformal predictors that operate on localization outputs.
-    """
+    """Store the outer boxes produced by SplitBoxWise as detection coordinates."""
 
     prediction_attr_name: ClassVar[str] = "coordinates"
     target_attr_name: ClassVar[str] = "coordinates"
-    # prediction_set_attr_name: ClassVar[str] = "coordinates"
+    prediction_set_attr_name: ClassVar[str] = "coordinates"
 
-    def build_od_prediction_set(
-        self,
-        prediction: ODPredictionSequence,
-        prediction_set: Sequence[Any],
-    ) -> tuple[ODPredictionSequence, ODPredictionSequence]:
-        """
-        Build an ODPredictionSequence with the prediction sets added to the relevant attribute.
-
-        Args:
-            prediction (ODPredictionSequence): The original object detection predictions.
-            prediction_set (Sequence[Any]): The corresponding prediction sets to be added to the predictions.
-
-        Returns:
-            tuple[ODPredictionSequence, ODPredictionSequence]: A tuple of two ODPredictionSequence objects,
-                one for the inner prediction sets and one for the outer prediction sets,
-                with the prediction sets added to the relevant attribute (e.g., coordinates) of each prediction.
-        """
-
-        inner = ODPredictionSequence(
-            [
-                replace(prediction_i, coordinates=prediction_set_i[..., 0])
-                for prediction_i, prediction_set_i in zip(
-                    prediction, prediction_set, strict=True
-                )
-            ]
-        )
-
-        outer = ODPredictionSequence(
-            [
-                replace(prediction_i, coordinates=prediction_set_i[..., 1])
-                for prediction_i, prediction_set_i in zip(
-                    prediction, prediction_set, strict=True
-                )
-            ]
-        )
-
-        return inner, outer
+    def project_prediction_set(self, prediction_set: TensorLike) -> TensorLike:
+        """Select the outer coordinates from SplitBoxWise bounds of shape (n, 4, 2)."""
+        return ops.take(prediction_set, 1, axis=-1)
 
 
 class BoxWiseODCP(_ODConformalPredictor):
@@ -463,7 +429,7 @@ class BoxWiseODCP(_ODConformalPredictor):
 
     def boxwise_X(
         self, X: Iterable[Any], prediction: ODPredictionSequence
-    ) -> IndexableUserList:
+    ) -> IndexableUserList[Any]:
         """
         Repeat each image feature for each predicted box in the corresponding prediction.
 
@@ -494,7 +460,7 @@ class BoxWiseODCP(_ODConformalPredictor):
         calibration_context: CalibrationContext,
         *,
         X: Iterable[Any] | None = None,
-    ) -> ConformalPrediction[Any, Any]:
+    ) -> ConformalPrediction[ODPredictionSequence, ODPredictionSequence]:
         X_boxwise = None
 
         if X is not None:
@@ -515,7 +481,7 @@ class BoxWiseODCP(_ODConformalPredictor):
 
     def unboxwise_prediction_set(
         self, prediction_set: Any, prediction: ODPredictionSequence
-    ) -> IndexableUserList:
+    ) -> IndexableUserList[Any]:
         """
         roll back the prediction set from box-wise to image-wise by grouping the box-wise prediction sets
 
@@ -545,12 +511,17 @@ def conf_threshold_postprocessing(
     return predictions.filter_by_confidence(1 - lambd)
 
 
-class ODCRC(_ODConformalPredictor, CRC):
+class ODCRC(
+    _ODConformalPredictor,
+    CRC[ODPredictionSequence, ODTargetSequence, ODPredictionSequence],
+):
     """
     Base class for object detection conformal risk control (CRC) methods.
     """
 
-    def compute_calibration_state(self, calibration_context):
+    def compute_calibration_state(
+        self, calibration_context: CalibrationContext
+    ) -> CalibrationContext:
         calibration_context = self.add_assignments_to_context(calibration_context)
         return super().compute_calibration_state(calibration_context)
 
@@ -633,12 +604,12 @@ class ODConfidenceCRC(ODCRC):
 
     def __init__(
         self,
-        model,
+        model: ODPredictor | ODPredictorLike | PunccODPredictor,
         *,
         loss_function: ODLoss,
-        loss_function_upper_bound=None,
-        assignment_method=None,
-        **kwargs,
+        loss_function_upper_bound: float | None = None,
+        assignment_method: AssignmentMethod | None = None,
+        **kwargs: Any,
     ):
         if loss_function.boxwise and not loss_function.penalize_unmatched_boxes:
             raise NotImplementedError(
@@ -655,7 +626,7 @@ class ODConfidenceCRC(ODCRC):
             **kwargs,
         )
 
-    def _r_hat(self, lambd, calibration_context):
+    def _r_hat(self, lambd: float, calibration_context: CalibrationContext) -> float:
         threshold = 1 - lambd
         predictions = []
         if "assignments" in calibration_context:
@@ -668,10 +639,9 @@ class ODConfidenceCRC(ODCRC):
         for i, prediction in enumerate(calibration_context.y_pred):
             kept_indices = ops.where_1d(prediction.confidences >= threshold)
             predictions.append(prediction[kept_indices])
-            if filtered_assignments is not None:
-                # assignments is not None
+            if filtered_assignments is not None and assignments is not None:
                 filtered_assignments.append(
-                    assignments[i].filter_predictions(ops.tolist(kept_indices))  # type: ignore
+                    assignments[i].filter_predictions(ops.tolist(kept_indices))
                 )
 
         losses = self.loss_function(
@@ -692,7 +662,9 @@ class ODClassificationCRC(ODCRC):
     """
 
     @staticmethod
-    def get_postprocessor(pred_set_function: PredSetFunction):
+    def get_postprocessor(
+        pred_set_function: PredSetFunction,
+    ) -> Postprocessor[ODPredictionSequence, ODPredictionSequence]:
         """
         Create a postprocessor function that applies the given prediction set function to the class scores of each
         prediction.
@@ -743,9 +715,11 @@ class ODLocalizationCRC(ODCRC):
     """
 
     @staticmethod
-    def get_postprocessor(box_extension_mode: BoxExtensionMode):
+    def get_postprocessor(
+        box_extension_mode: BoxExtensionMode,
+    ) -> Postprocessor[ODPredictionSequence, ODPredictionSequence]:
         """
-        Create a postprocessor function that applies the given box extension mode to the coordinates of each
+        Create a postprocessor that extends the coordinates of each detection.
 
         Args:
             box_extension_mode (BoxExtensionMode): additive or multiplicative
@@ -789,7 +763,7 @@ class ODLocalizationCRC(ODCRC):
         )
 
 
-class NoopODConformalPredictor(_ODConformalPredictor, NoopConformalPredictor):
+class NoopODConformalPredictor(NoopConformalPredictor, _ODConformalPredictor):
     """
     A no-op conformal predictor for object detection that does not perform any conformalization.
     """
@@ -868,41 +842,18 @@ class TripleConformalPredictor:
         return self
 
     @staticmethod
-    def _merge_classification(
-        prediction: ODPredictionSequence,
+    def _merge_prediction_sets(
+        localization: ODPredictionSequence,
         classification: ODPredictionSequence,
     ) -> ODPredictionSequence:
+        """Combine coordinates and class sets aligned on the same retained proposals."""
+        if not isinstance(localization, ODPredictionSequence):
+            raise TypeError("localization_cp must produce an ODPredictionSequence.")
         return ODPredictionSequence(
             [
                 replace(pred, class_sets=class_pred.class_sets)
-                for pred, class_pred in zip(prediction, classification, strict=True)
+                for pred, class_pred in zip(localization, classification, strict=True)
             ]
-        )
-
-    @classmethod
-    def _merge_prediction_sets(
-        cls, localization: Any, classification: ODPredictionSequence
-    ) -> Any:
-        if isinstance(localization, ODPredictionSequence):
-            return cls._merge_classification(localization, classification)
-
-        if (
-            isinstance(localization, tuple)
-            and len(localization) == 2
-            and all(
-                isinstance(prediction, ODPredictionSequence)
-                for prediction in localization
-            )
-        ):
-            inner, outer = localization
-            return (
-                cls._merge_classification(inner, classification),
-                cls._merge_classification(outer, classification),
-            )
-
-        raise TypeError(
-            "localization_cp must produce either an ODPredictionSequence "
-            "or a pair of ODPredictionSequence objects."
         )
 
     def calibrate(
@@ -961,27 +912,24 @@ class TripleConformalPredictor:
         alpha_loc: float | TensorLike | None = None,
         alpha_class: float | TensorLike | None = None,
         X: Iterable[Any] | None = None,
-    ) -> ConformalPrediction[ODPredictionSequence, Any]:
+    ) -> ConformalPrediction[ODPredictionSequence, ODPredictionSequence]:
         """
         Conformalize the given object detection predictions using the calibrated TripleConformalPredictor.
 
         Args:
             prediction (ODPredictionSequence): The object detection predictions to be conformalized.
-            alpha_conf (float | TensorLike | None, optional): The coverage level for the confidence step
-                of the conformal prediction. Defaults to None.
-            alpha_loc (float | TensorLike | None, optional): The coverage level for the localization step
-                of the conformal prediction. Defaults to None.
-            alpha_class (float | TensorLike | None, optional):The coverage level for the classification step
-                of the conformal prediction. Defaults to None.
+            alpha_conf: Risk level for confidence filtering, if enabled.
+            alpha_loc: Risk level for localization, if enabled.
+            alpha_class: Risk level for classification, if enabled.
             X (Iterable[Any] | None, optional): The input features corresponding to the predictions.
                 Defaults to None.
 
         Raises:
-            RuntimeError: _description_
-            ValueError: _description_
+            RuntimeError: If the predictor has not been calibrated.
+            ValueError: If a risk level is missing for an active component.
 
         Returns:
-            ConformalPrediction[ODPredictionSequence, Any]: _description_
+            Original detections and conformal detections, both grouped by image.
         """
         if self._calibrated is False:
             raise RuntimeError(
@@ -1047,22 +995,18 @@ class TripleConformalPredictor:
         alpha_conf: float | TensorLike | None = None,
         alpha_loc: float | TensorLike | None = None,
         alpha_class: float | TensorLike | None = None,
-    ) -> ConformalPrediction[ODPredictionSequence, Any]:
+    ) -> ConformalPrediction[ODPredictionSequence, ODPredictionSequence]:
         """
         Make predictions with conformal prediction sets for object detection.
 
         Args:
             X (Iterable[Any]): The input features for which predictions are to be made.
-            alpha_conf (float | TensorLike | None, optional): The coverage level for the confidence
-                step of the conformal prediction. Defaults to None.
-            alpha_loc (float | TensorLike | None, optional): The coverage level for the localization step
-                of the conformal prediction. Defaults to None.
-            alpha_class (float | TensorLike | None, optional): The coverage level for the classification
-                step of the conformal prediction.
+            alpha_conf: Risk level for confidence filtering, if enabled.
+            alpha_loc: Risk level for localization, if enabled.
+            alpha_class: Risk level for classification, if enabled.
 
         Returns:
-            ConformalPrediction[ODPredictionSequence, Any]: A ConformalPrediction object containing
-                the predictions and the corresponding prediction sets for object detection.
+            Original detections and conformal detections, both grouped by image.
         """
         prediction = self.model(X)
 
@@ -1093,9 +1037,9 @@ class TripleCRC(TripleConformalPredictor):
         splitter: BaseSplitter | None = None,
         box_extension_mode: BoxExtensionMode = BoxExtensionMode.ADDITIVE,
         pred_set_function: PredSetFunction = lac_set(),
-        confidence_kwargs: dict | None = None,
-        localization_kwargs: dict | None = None,
-        classification_kwargs: dict | None = None,
+        confidence_kwargs: dict[str, Any] | None = None,
+        localization_kwargs: dict[str, Any] | None = None,
+        classification_kwargs: dict[str, Any] | None = None,
     ):
         _model = make_puncc_od_predictor(model)
 

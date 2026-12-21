@@ -192,7 +192,9 @@ def clone_model(model: Any) -> Any:
     # try cloners
     for guess in order:
         cloner = available_cloners.get(guess)
-        if cloner is None:  # pragma: no cover - dispatch names come from the cloner registry
+        if (
+            cloner is None
+        ):  # pragma: no cover - dispatch names come from the cloner registry
             continue
         try:
             cloned = cloner(model)
