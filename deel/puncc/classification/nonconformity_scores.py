@@ -23,6 +23,7 @@
 """
 Nonconformity score functions for conformal classification.
 """
+
 from deel.puncc.typing import TensorLike, NCScoreFunction
 from deel.puncc import ops
 from deel.puncc.backend.keras import random
@@ -51,7 +52,10 @@ def lac_score() -> NCScoreFunction:
 
 
 def raps_score(
-    lambd: float = 0, k_reg: int = 1, rand: bool = True, random_state: int | None = None
+    lambd: float = 0,
+    k_reg: int = 1,
+    rand: bool = True,
+    random_state: int | None = None,
 ) -> NCScoreFunction:
     """
     Return a Regularized Adaptive Prediction Sets (RAPS) score function.
@@ -128,7 +132,9 @@ def raps_score(
     return _raps_score
 
 
-def aps_score(rand: bool = True, random_state: int | None = None) -> NCScoreFunction:
+def aps_score(
+    rand: bool = True, random_state: int | None = None
+) -> NCScoreFunction:
     """
     Return an Adaptive Prediction Sets (APS) score function.
     APS is equivalent to RAPS with zero regularization.
