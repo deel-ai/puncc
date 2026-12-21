@@ -109,8 +109,8 @@ class ClassConditionalSplitConformalMixin(SplitConformalPredictor):
         self, X_calib: Iterable[Any], y_calib: Iterable[Any] | None = None
     ) -> Self:
         super().calibrate(X_calib, y_calib)
-        self.classwise_calibration_contexts = self.splitter.split_context_by_group(
-            self.calibration_context
+        self.classwise_calibration_contexts = (
+            self.splitter.split_context_by_group(self.calibration_context)
         )
         return self
 
@@ -145,7 +145,9 @@ class ClassConditionalSplitConformalMixin(SplitConformalPredictor):
 
         for k in range(n_classes):
             alpha_k = (
-                alpha if alpha_vector is None else ops.take(alpha_vector, k, axis=0)
+                alpha
+                if alpha_vector is None
+                else ops.take(alpha_vector, k, axis=0)
             )
             class_context = classwise_contexts.get(k)
 
@@ -156,10 +158,16 @@ class ClassConditionalSplitConformalMixin(SplitConformalPredictor):
             quantiles.append(quantile_k)
 
         # For weighted class conditional with missing classes, we need to ensure that all quantiles have the same shape.
-        non_scalar_quantile = next((q for q in quantiles if ops.ndim(q) > 0), None)
+        non_scalar_quantile = next(
+            (q for q in quantiles if ops.ndim(q) > 0), None
+        )
         if non_scalar_quantile is not None:
             quantiles = [
-                (ops.ones_like(non_scalar_quantile) * q if ops.ndim(q) == 0 else q)
+                (
+                    ops.ones_like(non_scalar_quantile) * q
+                    if ops.ndim(q) == 0
+                    else q
+                )
                 for q in quantiles
             ]
 
@@ -173,7 +181,8 @@ class ClassConditionalSplitConformalMixin(SplitConformalPredictor):
     @property
     def len_calibr(self) -> int:
         return sum(
-            context.size for context in self.classwise_calibration_contexts.values()
+            context.size
+            for context in self.classwise_calibration_contexts.values()
         )
 
 

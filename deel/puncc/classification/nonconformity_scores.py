@@ -55,6 +55,7 @@ def raps_score(
     lambd: float = 0,
     k_reg: int = 1,
     rand: bool = True,
+    default_u: int = 0,
     random_state: int | None = None,
 ) -> NCScoreFunction:
     """
@@ -74,6 +75,9 @@ def raps_score(
             Whether to multiply the true-class probability by a
             uniform random variable. When False, its full probability
             is included.
+        default_u:
+            The default value for the randomization factor when ``rand`` is False.
+            Defaults to 0 (include the true class). Has to be in the interval [0, 1].
 
     Returns:
         A function accepting class probabilities of shape ``(n, K)``
@@ -91,6 +95,11 @@ def raps_score(
         raise ValueError(f"`lambd` must be >= 0, got {lambd}")
     if k_reg < 0:
         raise ValueError(f"`k_reg` must be >= 0, got {k_reg}")
+
+    if not (0 <= default_u <= 1):
+        raise ValueError(  # pragma: no cover
+            f"`default_u` must be in the interval [0, 1], got {default_u}"
+        )
 
     seed_generator = None
 
@@ -124,16 +133,16 @@ def raps_score(
         rank = ops.sum(ops.cast(before_true, "int32"), axis=-1) + 1
         regul = lambd * ops.maximum(ops.cast(rank, true_p.dtype) - k_reg, 0)
         if rand:
-            u = random.uniform(ops.shape(true_p), seed=seed_generator)
+            u = 1 - random.uniform(ops.shape(true_p), seed=seed_generator)
         else:
-            u = ops.ones_like(true_p)
-        return rho + u * true_p + regul
+            u = ops.ones_like(true_p) * default_u
+        return rho + (1 - u) * true_p + regul
 
     return _raps_score
 
 
 def aps_score(
-    rand: bool = True, random_state: int | None = None
+    rand: bool = True, default_u: int = 0, random_state: int | None = None
 ) -> NCScoreFunction:
     """
     Return an Adaptive Prediction Sets (APS) score function.
@@ -143,6 +152,9 @@ def aps_score(
         rand:
             Whether to randomize the true-class probability
             contribution. Defaults to True.
+        default_u:
+            The default value for the randomization factor when ``rand`` is False.
+            Defaults to 0 (include the true class). Has to be in the interval [0, 1].
 
     Returns:
         An APS nonconformity score function.
@@ -150,4 +162,11 @@ def aps_score(
     Notes:
         Equal class probabilities are randomly ordered even when ``rand`` is False.
     """
-    return raps_score(lambd=0, k_reg=1, rand=rand, random_state=random_state)
+
+    return raps_score(
+        lambd=0,
+        k_reg=1,
+        rand=rand,
+        default_u=default_u,
+        random_state=random_state,
+    )

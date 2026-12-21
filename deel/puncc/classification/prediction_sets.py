@@ -23,12 +23,15 @@
 """
 Prediction set construction functions for conformal classification.
 """
+
 from deel.puncc.typing import TensorLike, PredSetFunction
 from deel.puncc import ops
 from deel.puncc.backend.keras import random
 
 
-def _lac_set(y_pred: TensorLike, quantile: float | TensorLike) -> list[TensorLike]:
+def _lac_set(
+    y_pred: TensorLike, quantile: float | TensorLike
+) -> list[TensorLike]:
     if ops.ndim(quantile) == 1:
         quantile = ops.expand_dims(quantile, axis=-1)
 
@@ -54,7 +57,11 @@ def lac_set() -> PredSetFunction:
 
 
 def raps_set(
-    lambd: float = 0, k_reg: int = 1, rand: bool = True, random_state: int | None = None
+    lambd: float = 0,
+    k_reg: int = 1,
+    rand: bool = True,
+    default_u: int = 0,
+    random_state: int | None = None,
 ) -> PredSetFunction:
     """
     Return a Regularized Adaptive Prediction Sets (RAPS) function.
@@ -70,6 +77,9 @@ def raps_set(
         rand:
             Whether to randomize inclusion of the boundary class.
             When False, boundary inclusion is deterministic.
+        default_u:
+            The default value for the randomization factor when ``rand`` is False.
+            Defaults to 0. Has to be in the interval [0, 1].
 
     Returns:
         A function accepting class probabilities of shape ``(n, K)`` and a calibration threshold, and
@@ -83,15 +93,23 @@ def raps_set(
         Returned class indices follow decreasing predicted probability rather than their original class order.
         Ties are randomly broken regardless of ``rand``.
     """
+
     # TODO : I think this implementation is clearly suboptimal, see if it can be improved
     if lambd < 0:
         raise ValueError(f"`lambd` must be >= 0, got {lambd}")
     if k_reg < 0:
         raise ValueError(f"`k_reg` must be >= 0, got {k_reg}")
 
+    if not (0 <= default_u <= 1):
+        raise ValueError(  # pragma: no cover
+            f"`default_u` must be in the interval [0, 1], got {default_u}"
+        )
+
     seed_generator = None
 
-    def _raps_set(y_pred: TensorLike, quantile: float | TensorLike) -> list[TensorLike]:
+    def _raps_set(
+        y_pred: TensorLike, quantile: float | TensorLike
+    ) -> list[TensorLike]:
 
         nonlocal seed_generator
 
@@ -136,20 +154,28 @@ def raps_set(
             last_pos_exp = ops.expand_dims(last_pos, axis=-1)
 
             cs_at_last = ops.take_along_axis(cs, last_pos_exp, axis=-1)[..., 0]
-            p_at_last = ops.take_along_axis(sorted_p, last_pos_exp, axis=-1)[..., 0]
+            p_at_last = ops.take_along_axis(sorted_p, last_pos_exp, axis=-1)[
+                ..., 0
+            ]
 
-            reg_at_L = lambd * ops.maximum(ops.cast(index_limit, cs.dtype) - k_reg, 0)
+            reg_at_L = lambd * ops.maximum(
+                ops.cast(index_limit, cs.dtype) - k_reg, 0
+            )
 
             v = (quantile - cs_at_last - reg_at_L + p_at_last) / p_at_last
             v = ops.clip(v, 0, 1)
             exclude_last = ops.where(v <= u, 1, 0)
             index_limit = ops.maximum(index_limit - exclude_last, 0)
+        else:
+            index_limit = ops.maximum(index_limit - default_u, 0)
         return [p[:lim] for p, lim in zip(sorted_index, index_limit)]
 
     return _raps_set
 
 
-def aps_set(rand: bool = True, random_state: int | None = None) -> PredSetFunction:
+def aps_set(
+    rand: bool = True, random_state: int | None = None
+) -> PredSetFunction:
     """
     Return an Adaptive Prediction Sets (APS) prediction set function.
     APS is equivalent to RAPS with zero regularization.
