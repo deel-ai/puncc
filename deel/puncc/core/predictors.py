@@ -60,17 +60,14 @@ class _PredictorAdapter:
         else:
             setattr(self._model, name, value)
 
-    def clone(self, clone_weights: bool = True) -> _PredictorAdapter:
+    def clone(self) -> _PredictorAdapter:
         """
         Clone the wrapped predictor.
-
-        Args:
-            clone_weights: Whether learned model parameters should be copied.
 
         Returns:
             A new adapter containing the cloned model.
         """
-        return _PredictorAdapter(clone_model(self._model, clone_weights=clone_weights))
+        return _PredictorAdapter(clone_model(self._model))
 
 
 def make_predictor(model: Predictor | PredictorLike) -> Predictor:
@@ -111,19 +108,14 @@ class MultiPredictorStack:
     def __init__(self, *models: Predictor | PredictorLike):
         self.models = [make_predictor(m) for m in models]
 
-    def clone(self, clone_weights: bool = True) -> MultiPredictorStack:
+    def clone(self) -> MultiPredictorStack:
         """
         Clone all predictors in the stack.
-
-        Args:
-            clone_weights: Whether learned model parameters should be copied.
 
         Returns:
             A new predictor stack containing the cloned models.
         """
-        return self.__class__(
-            *[clone_model(model, clone_weights=clone_weights) for model in self.models]
-        )
+        return self.__class__(*[clone_model(model) for model in self.models])
 
     def __call__(self, X: Iterable[Any]) -> TensorLike:
         predictions = [model(X) for model in self.models]
@@ -391,18 +383,15 @@ class SklearnWrapper:
         method = getattr(self.model, self.predict_method)
         return ops.convert_to_tensor(method(X_np))
 
-    def clone(self, clone_weights: bool = True) -> Self:
+    def clone(self) -> Self:
         """
         Clone the wrapped estimator.
-
-        Args:
-            clone_weights: Whether learned estimator state should be copied.
 
         Returns:
             A new wrapper containing the cloned estimator.
         """
         return type(self)(
-            clone_model(self.model, clone_weights=clone_weights),
+            clone_model(self.model),
             predict_method=self.predict_method,
         )
 

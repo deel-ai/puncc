@@ -51,6 +51,7 @@ Notes :
     Applications that use multiple numerical frameworks in the same process should explicitly configure the desired
     backend with :func:`deel.puncc.config.set_backend` before performing numerical operations.
 """
+
 import logging
 import sys
 from functools import wraps, reduce
@@ -190,7 +191,9 @@ class BackendManager:
     def __getattr__(self, name: str):
         if self._keras is None:
             if not is_backend_locked() and "keras" not in sys.modules:
-                return _DeferredBackendOperation(name=name, backend_manager=self)
+                return _DeferredBackendOperation(
+                    name=name, backend_manager=self
+                )
             self._load_keras()
         return getattr(self.module, name)
 
@@ -411,7 +414,7 @@ class OpsBackendManager(SubmoduleManager):
         Raises:
             NoBackendSpecifiedError: If no backend has been selected yet.
         """
-        if get_backend() is None:
+        if get_backend() is None:  # pragma: no cover - decorator requires a backend first
             raise NoBackendSpecifiedError()
         return type(self.array(0.0))
 
@@ -454,24 +457,9 @@ class OpsBackendManager(SubmoduleManager):
         return self.reshape(idx, (-1,))
 
     @set_backend_on_first_call
-    def where_nd(self, mask: TensorLike):
-        """
-        Return coordinates of true values in a boolean tensor.
-
-        Args:
-            mask: Boolean tensor of arbitrary rank.
-
-        Returns:
-            A two-dimensional tensor of shape ``(n_true, rank(mask))``, where each row contains the coordinates
-            of one true element.
-        """
-        idx = self.where(mask)
-        if isinstance(idx, tuple):
-            return self.transpose(self.stack(idx, axis=0))
-        return idx
-
-    @set_backend_on_first_call
-    def setdiff1d(self, a: TensorLike, b: TensorLike, assume_unique: bool = False):
+    def setdiff1d(
+        self, a: TensorLike, b: TensorLike, assume_unique: bool = False
+    ):
         """
         Return values present in ``a`` and absent from ``b``.
 

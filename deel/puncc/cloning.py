@@ -34,12 +34,9 @@ The whole module should be improved (or replaced) in the future.
 from __future__ import annotations
 
 import copy
-import inspect
-import warnings
 import logging
 from typing import Any
 
-from deel.puncc.warnings import ModelCloningWarning
 from deel.puncc.config import get_backend
 import sys
 
@@ -132,9 +129,11 @@ def check_cloned_model_is_different(model, cloned_model):
         )
 
 
-def clone_model(model: Any, *, clone_weights: bool = False) -> Any:
+def clone_model(model: Any) -> Any:
     """
     Clone a model across popular ML frameworks.
+
+    Cloning follows the native behavior of each framework.
 
     Strategy:
     1) If the object exposes `.clone()`, use it.
@@ -148,31 +147,11 @@ def clone_model(model: Any, *, clone_weights: bool = False) -> Any:
 
     if callable(clone_method):
         try:
-            signature = inspect.signature(clone_method)
-        except (TypeError, ValueError):
-            signature = None
-
-        if signature is not None and "clone_weights" in signature.parameters:
-            try:
-                clone = clone_method(clone_weights=clone_weights)
-                check_cloned_model_is_different(model, clone)
-                return clone
-            except Exception as e:
-                raise ModelCloningError(model, strategy="model.clone()") from e
-        if clone_weights:
             clone = clone_method()
             check_cloned_model_is_different(model, clone)
             return clone
-        warnings.warn(
-            (
-                f"{type(model).__name__}.clone() does not expose a "
-                "'clone_weights' argument. PUNCC cannot verify whether "
-                "learned state is preserved. Trying framework-specific "
-                "cloning strategies instead."
-            ),
-            ModelCloningWarning,
-            stacklevel=2,
-        )
+        except Exception as e:
+            raise ModelCloningError(model, strategy="model.clone()") from e
 
     available_cloners = {
         "sklearn": _clone_sklearn,
@@ -190,12 +169,11 @@ def clone_model(model: Any, *, clone_weights: bool = False) -> Any:
 
     origin_guess = get_origin_from_model(model)
     logger.debug(
-        "Cloning model type=%s.%s, backend=%s, origin=%s, clone_weights=%s.",
+        "Cloning model type=%s.%s, backend=%s, origin=%s.",
         type(model).__module__,
         type(model).__qualname__,
         backend_guess,
         origin_guess,
-        clone_weights,
     )
     # most probable cloning strategies
     order = []
@@ -214,10 +192,10 @@ def clone_model(model: Any, *, clone_weights: bool = False) -> Any:
     # try cloners
     for guess in order:
         cloner = available_cloners.get(guess)
-        if cloner is None:
+        if cloner is None:  # pragma: no cover - dispatch names come from the cloner registry
             continue
         try:
-            cloned = cloner(model, clone_weights=clone_weights)
+            cloned = cloner(model)
         except ModelCloningError as e:
             logger.debug(
                 "Cloning strategy %s failed with ModelCloningError: %s",
@@ -238,17 +216,6 @@ def clone_model(model: Any, *, clone_weights: bool = False) -> Any:
     try:
         # Fallback to deepcopy if no specific cloner worked
         model_type = type(model)
-        if not clone_weights:
-            warnings.warn(
-                (
-                    f"No dedicated cloning strategy was found for model type {model_type.__module__}."
-                    f"{model_type.__qualname__}. Falling back to deepcopy. "
-                    "PUNCC cannot guarantee that learned model state has been reset."
-                    "Please expose a `clone()` method or provide a custom cloning implementation for this model."
-                ),
-                ModelCloningWarning,
-                stacklevel=2,
-            )
         logger.debug(
             "Falling back to deepcopy for model type=%s.%s.",
             model_type.__module__,
@@ -262,17 +229,15 @@ def clone_model(model: Any, *, clone_weights: bool = False) -> Any:
         raise ModelCloningError(model, strategy="deepcopy") from e
 
 
-def _clone_sklearn(model: Any, *, clone_weights: bool = False) -> Any | None:
+def _clone_sklearn(model: Any) -> Any | None:
     try:
         import sklearn.base
-    except ImportError:
+    except ImportError:  # pragma: no cover - optional dependency unavailable
         return None
 
     if not isinstance(model, getattr(sklearn.base, "BaseEstimator", ())):
         return None
     try:
-        if clone_weights:
-            return copy.deepcopy(model)
         return sklearn.base.clone(model)
     except Exception as e:
         raise ModelCloningError(
@@ -281,11 +246,11 @@ def _clone_sklearn(model: Any, *, clone_weights: bool = False) -> Any | None:
         ) from e
 
 
-def _clone_keras(model: Any, *, clone_weights: bool = False) -> Any | None:
+def _clone_keras(model: Any) -> Any | None:
     """
-    Clone Keras models with optional recompilation that mirrors optimizer/loss/metrics.
+    Clone Keras models using keras.models.clone_model.
     """
-    if "keras" not in sys.modules:
+    if "keras" not in sys.modules:  # pragma: no cover - optional dependency unavailable
         return None
 
     keras = sys.modules["keras"]
@@ -294,8 +259,6 @@ def _clone_keras(model: Any, *, clone_weights: bool = False) -> Any | None:
         return None
     try:
         cloned = keras.models.clone_model(model)
-        if clone_weights:
-            cloned.set_weights(model.get_weights())
         ### Compilation should be done in the "fit_function" (compile + fit given to the conformalize)
         ### Complexe and custom compilations cannot be handled here
         # if getattr(model, "compiled", False):
@@ -318,74 +281,22 @@ def _torch_device(model):
             return p.device
         for b in model.buffers(recurse=True):
             return b.device
-    except Exception:
+    except Exception:  # pragma: no cover - defensive device lookup for custom modules
         pass
     return torch.device("cpu")
 
 
-def _reinit_torch_module_(m):
-    # Best-effort: reinitialize common modules
-    reset = getattr(m, "reset_parameters", None)
-    if callable(reset):
-        reset()
-        return True
-
-    reset_stats = getattr(m, "reset_running_stats", None)
-    if callable(reset_stats):
-        reset_stats()
-        return True
-
-    return False
-
-    # Handle common buffer-like state (BatchNorm running stats)
-    # Most BN layers handle it in reset_parameters, but not all custom ones.
-    # if hasattr(m, "running_mean") and m.running_mean is not None:
-    #     m.running_mean.zero_()
-    # if hasattr(m, "running_var") and m.running_var is not None:
-    #     m.running_var.fill_(1)
-    # if hasattr(m, "num_batches_tracked") and m.num_batches_tracked is not None:
-    #     m.num_batches_tracked.zero_()
-
-
-def _clone_torch(model, *, clone_weights: bool = False):
+def _clone_torch(model):
     try:
         import torch
-    except ImportError:
+    except ImportError:  # pragma: no cover - optional dependency unavailable
         return None
 
     if not isinstance(model, getattr(torch.nn, "Module", ())):
         return None
 
     try:
-        with torch.no_grad():
-            cloned = copy.deepcopy(model)
-            cloned.train(model.training)
-
-            if not clone_weights:
-                # Best-effort reinit
-                missing = []
-                for m in cloned.modules():
-                    if _reinit_torch_module_(m):
-                        continue
-                    has_state = (any(True for _ in m.parameters(recurse=False))) or any(
-                        True for _ in m.buffers(recurse=False)
-                    )
-                    if has_state:
-                        missing.append(type(m).__name__)
-
-                if missing:
-                    warnings.warn(
-                        (
-                            "Torch model was cloned and reinitialized on a best-effort "
-                            "basis, but some parameterized modules do not expose "
-                            f"reset_parameters(): {sorted(set(missing))}. "
-                            "Some learned weights may therefore have been preserved."
-                        ),
-                        ModelCloningWarning,
-                        stacklevel=2,
-                    )
-
-        return cloned
+        return copy.deepcopy(model)
     except Exception as e:
         raise ModelCloningError(
             model,
@@ -393,10 +304,10 @@ def _clone_torch(model, *, clone_weights: bool = False):
         ) from e
 
 
-def _clone_hf(model: Any, *, clone_weights: bool = False) -> Any | None:
+def _clone_hf(model: Any) -> Any | None:
     try:
         import transformers
-    except ImportError:
+    except ImportError:  # pragma: no cover - optional dependency unavailable
         return None
 
     try:
@@ -404,30 +315,18 @@ def _clone_hf(model: Any, *, clone_weights: bool = False) -> Any | None:
         if isinstance(model, getattr(transformers, "PreTrainedModel", ())):
             new_m = model.__class__(copy.deepcopy(model.config))
             new_m = new_m.to(_torch_device(model))
-            if clone_weights:
-                try:
-                    import torch
-
-                    with torch.no_grad():
-                        new_m.load_state_dict(model.state_dict())
-                except ImportError:
-                    new_m.load_state_dict(model.state_dict())
             new_m.train(model.training)
             return new_m
 
         # TensorFlow HF
         if isinstance(model, getattr(transformers, "TFPreTrainedModel", ())):
             new_m = model.__class__(copy.deepcopy(model.config))
-            if clone_weights:
-                new_m.set_weights(model.get_weights())
             return new_m
 
         # Flax HF
         if isinstance(model, getattr(transformers, "FlaxPreTrainedModel", ())):
             dtype = getattr(model, "dtype", None)
             new_m = model.__class__(copy.deepcopy(model.config), dtype=dtype)
-            if clone_weights:
-                new_m.params = copy.deepcopy(model.params)
             return new_m
         return None
     except Exception as e:
@@ -437,7 +336,7 @@ def _clone_hf(model: Any, *, clone_weights: bool = False) -> Any | None:
         ) from e
 
 
-def _clone_jax(model: Any, *, clone_weights: bool = False) -> Any | None:
+def _clone_jax(model: Any) -> Any | None:
     """Generic JAX cloning is not supported yet."""
     return None
     # raise NotImplementedError(

@@ -154,7 +154,7 @@ class SplitBoxWise(SplitConformalPredictor):
         elif box_extension_mode == BoxExtensionMode.MULTIPLICATIVE:
             nc_score_function = scaled_bbox_difference()
             pred_set_function = scaled_bbox()
-        else:
+        else:  # pragma: no cover - enum conversion rejects unsupported modes
             raise ValueError(
                 f"Unknown method '{box_extension_mode}' for SplitBoxWise."
                 "Supported methods are 'additive' and 'multiplicative'."

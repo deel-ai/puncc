@@ -85,7 +85,7 @@ def test_multi_predictor_stack_clone():
     model2 = DummyModel([3.0, 4.0])
 
     predictor = MultiPredictorStack(model1, model2)
-    cloned = predictor.clone(clone_weights=True)
+    cloned = predictor.clone()
 
     X = tensor([[1.0], [2.0]], "float32")
 
@@ -150,7 +150,7 @@ def test_make_predictor_adapter_and_clone():
 
     assert model.extra == {"key": 1}
 
-    cloned = predictor.clone(clone_weights=True)
+    cloned = predictor.clone()
 
     assert cloned is not predictor
     assert cloned.extra == {"key": 1}
@@ -174,4 +174,4 @@ def test_multi_predictor_stack_clone_failure():
     predictor = MultiPredictorStack(UncopyableModel())
 
     with pytest.raises(ModelCloningError):
-        predictor.clone(clone_weights=True)
+        predictor.clone()

@@ -92,3 +92,16 @@ def test_iou_pairwise_matrix():
         to_numpy(iou(boxes1, boxes2)),
         expected,
     )
+
+
+@pytest.mark.parametrize(
+    "call,match",
+    [
+        (lambda: classification_mean_coverage([0], []), "same length"),
+        (lambda: classification_mean_coverage([], []), "must not be empty"),
+        (lambda: classification_mean_size([]), "must not be empty"),
+    ],
+)
+def test_classification_metrics_reject_invalid_samples(call, match):
+    with pytest.raises(ValueError, match=match):
+        call()

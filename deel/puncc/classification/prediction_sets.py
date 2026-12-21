@@ -116,7 +116,9 @@ def raps_set(
         penalty = lambd * ops.maximum(ranks - k_reg, 0)
         penal_cs = cs + penalty
 
-        quantile = ops.reshape(ops.convert_to_tensor(quantile), (-1,))
+        quantile = ops.reshape(
+            ops.cast(ops.convert_to_tensor(quantile), penal_cs.dtype), (-1,)
+        )
         index_limit = (
             ops.sum(
                 penal_cs <= ops.expand_dims(quantile, axis=-1),

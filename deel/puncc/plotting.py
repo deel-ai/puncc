@@ -187,8 +187,10 @@ def plot_prediction_intervals(  # pylint: disable=too-many-branches
         if y_pred is not None:
             y_pred = y_pred[sorted_idx]
 
-        y_pred_lower = y_pred_lower[sorted_idx]
-        y_pred_upper = y_pred_upper[sorted_idx]
+        if y_pred_lower is not None:
+            y_pred_lower = y_pred_lower[sorted_idx]
+        if y_pred_upper is not None:
+            y_pred_upper = y_pred_upper[sorted_idx]
 
     # Checks if user is plotting an interval
     plot_interval = False

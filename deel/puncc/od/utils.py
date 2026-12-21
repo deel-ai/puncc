@@ -86,11 +86,17 @@ class IterableDataclassMixin(Generic[T]):
             }
             return replace(self, **values)
 
+        # Empty Python sequences need an explicit integer dtype for gather.
+        indices = (
+            ops.convert_to_tensor(idx, dtype="int32")
+            if isinstance(idx, (list, tuple)) and not idx
+            else idx
+        )
         values = {
             field.name: (
                 value[idx]
                 if isinstance(value, IndexableUserList)
-                else ops.take(value, idx, axis=0)
+                else ops.take(value, indices, axis=0)
             )
             for field in fields(self)
             if (value := getattr(self, field.name)) is not None

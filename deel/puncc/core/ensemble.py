@@ -201,7 +201,7 @@ class BootstrapEnsemble:
 
         models: list[Predictor] = []
         for sample in samples:
-            model = make_predictor(clone_model(self.model, clone_weights=False))
+            model = make_predictor(clone_model(self.model))
             X_fit = tensor_indexing(X, sample.train_indices)
             y_fit = tensor_indexing(y, sample.train_indices)
 

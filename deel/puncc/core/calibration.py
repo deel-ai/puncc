@@ -222,7 +222,9 @@ class CalibrationContext:
                 return [value[i] for i in key]
             if isinstance(value, tuple):
                 return tuple(value[i] for i in key)
-            return ops.take(value, key, axis=0)
+            # Empty Python lists otherwise become floating-point indices.
+            indices = key if key else ops.convert_to_tensor([], dtype="int32")
+            return ops.take(value, indices, axis=0)
 
         return type(self)(
             **{name: select(value) for name, value in self.__dict__.items()}

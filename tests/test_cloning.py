@@ -6,20 +6,20 @@ import pytest
 from deel.puncc.cloning import clone_model
 
 
-def test_clone_model_sklearn_preserves_fitted_state():
+def test_clone_model_sklearn_returns_unfitted_estimator():
     linear_model = pytest.importorskip("sklearn.linear_model")
 
     X = np.array([[0.0], [1.0], [2.0]])
     y = np.array([0.0, 1.0, 2.0])
     model = linear_model.LinearRegression().fit(X, y)
 
-    copied = clone_model(model, clone_weights=True)
+    copied = clone_model(model)
 
     assert copied is not model
+    assert copied.get_params() == model.get_params()
+    assert not hasattr(copied, "coef_")
+    copied.fit(X, y)
     np.testing.assert_allclose(copied.predict(X), model.predict(X))
-
-    model.coef_[0] += 1.0
-    assert not np.allclose(copied.coef_, model.coef_)
 
 
 def test_clone_model_torch_preserves_parameters():
@@ -30,7 +30,7 @@ def test_clone_model_torch_preserves_parameters():
         model[0].weight.copy_(torch.tensor([[1.0, 2.0]]))
         model[0].bias.copy_(torch.tensor([0.5]))
 
-    copied = clone_model(model, clone_weights=True)
+    copied = clone_model(model)
 
     assert copied is not model
     for original_param, copied_param in zip(model.parameters(), copied.parameters()):
@@ -48,19 +48,21 @@ def test_clone_model_keras_unbuilt_model():
     model = keras.Sequential()
     model.add(keras.layers.Dense(1))
 
-    copied = clone_model(model, clone_weights=True)
+    copied = clone_model(model)
 
     assert copied is not model
     assert copied.built is False
 
 
-def test_clone_model_keras_preserves_weights():
+def test_clone_model_keras_uses_fresh_weights():
     import keras
 
     model = keras.Sequential(
         [
             keras.layers.Input(shape=(2,)),
-            keras.layers.Dense(1, use_bias=True),
+            keras.layers.Dense(
+                1, use_bias=True, kernel_initializer="ones", bias_initializer="zeros"
+            ),
         ]
     )
     model.set_weights(
@@ -70,13 +72,11 @@ def test_clone_model_keras_preserves_weights():
         ]
     )
 
-    copied = clone_model(model, clone_weights=True)
+    copied = clone_model(model)
 
     assert copied is not model
-    for original_weights, copied_weights in zip(
-        model.get_weights(), copied.get_weights()
-    ):
-        np.testing.assert_allclose(copied_weights, original_weights)
+    np.testing.assert_array_equal(copied.get_weights()[0], [[1.0], [1.0]])
+    np.testing.assert_array_equal(copied.get_weights()[1], [0.0])
 
     model.set_weights(
         [
@@ -96,7 +96,7 @@ def test_clone_model_jax_preserves_pytree_values():
         "bias": jnp.asarray([0.5, 1.5]),
     }
 
-    copied = clone_model(model, clone_weights=True)
+    copied = clone_model(model)
 
     assert copied is not model
     np.testing.assert_allclose(

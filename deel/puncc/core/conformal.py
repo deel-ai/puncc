@@ -209,7 +209,7 @@ class ConformalPredictor(ABC):
 
         self.reset_calibration()
         self.calibration_context.update(X_calib=X_calib, y_pred=self.model(X_calib))
-        if y_calib is not None:
+        if y_calib is not None:  # pragma: no branch - validated as required above
             self.calibration_context.update(y_calib=y_calib)
 
         self.calibration_context = self.compute_calibration_state(

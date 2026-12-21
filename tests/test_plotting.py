@@ -78,9 +78,7 @@ def test_plot_prediction_intervals_without_interval_uses_custom_title():
 
 
 def test_draw_bounding_box_requires_image_or_path():
-    with pytest.raises(
-        ValueError, match="Either image or image_path must be provided"
-    ):
+    with pytest.raises(ValueError, match="Either image or image_path must be provided"):
         draw_bounding_box()
 
 
@@ -124,3 +122,61 @@ def test_draw_bounding_box_from_image_path(tmp_path):
     assert result.size == (20, 20)
     assert result.legends == ["prediction"]
     assert result.tobytes() != image.tobytes()
+
+
+def test_plot_defaults_restore_style_and_use_requested_size():
+    before = matplotlib.rcParams.copy()
+    ax = plot_prediction_intervals(
+        np.array([2.0, 2.0]),
+        np.array([1.0, 1.0]),
+        np.array([3.0, 3.0]),
+        figsize=(4, 3),
+        loc="lower right",
+    )
+    np.testing.assert_allclose(ax.figure.get_size_inches(), [4, 3])
+    assert ax.get_title() == "Prediction Intervals | coverage=1.000"
+    assert matplotlib.rcParams == before
+    plt.close(ax.figure)
+
+
+def test_sorted_observations_without_predictions_or_intervals():
+    fig, ax = plt.subplots()
+    try:
+        result = plot_prediction_intervals(
+            np.array([2.0, 1.0]), None, None, X=np.array([1, 0]), ax=ax
+        )
+        np.testing.assert_array_equal(
+            result.collections[0].get_offsets(), [[0, 1], [1, 2]]
+        )
+        assert result.get_title() == ""
+    finally:
+        plt.close(fig)
+
+
+@pytest.mark.parametrize("legend", ["prediction", ""])
+def test_show_bounding_box_with_and_without_legend(legend):
+    image = Image.new("RGB", (20, 20), color="white")
+    image.custom_lines, image.legends = [], []
+    try:
+        result = draw_bounding_box(
+            image=image, box=(1, 1, 10, 10), legend=legend, show=True
+        )
+        assert result is image
+        assert (plt.gca().get_legend() is not None) == bool(legend)
+    finally:
+        plt.close("all")
+
+
+def test_image_without_box_is_returned_unchanged():
+    image = Image.new("RGB", (4, 4), color="white")
+    assert draw_bounding_box(image=image) is image
+
+
+def test_observations_only_without_title_or_predictions():
+    fig, ax = plt.subplots()
+    try:
+        result = plot_prediction_intervals(np.array([2.0, 2.0]), None, None, ax=ax)
+        assert result.get_title() == ""
+        np.testing.assert_allclose(result.get_ylim(), [1.0, 3.0])
+    finally:
+        plt.close(fig)
