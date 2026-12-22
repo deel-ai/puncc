@@ -209,11 +209,15 @@ def raps_set(
     reg_at_l = b.maximum(L - k_reg, L - L)
     proba_excess = cum_at_l + lambd * reg_at_l - tau
 
-    # Indicator when regularization rank is exceeded
-    indic_L_greater_kreg = b.where(L > k_reg, 1, 0)
-
-    # Normalized probability mass excess
-    v = proba_excess / (proba_at_l + lambd * indic_L_greater_kreg)
+    # Normalized probability mass excess. The randomized score of the
+    # boundary label is cum_at_l + lambd * reg_at_l - u * proba_at_l, so
+    # it is at most tau exactly when u >= proba_excess / proba_at_l: the
+    # regularization term is already in proba_excess and must not also
+    # inflate the denominator, or the label is kept too often and the
+    # sets over-cover. A zero-probability boundary label has a score
+    # independent of u, so it is kept iff proba_excess <= 0.
+    v = proba_excess / proba_at_l
+    v = b.where(proba_at_l > 0, v, b.where(proba_excess > 0, 1, -1))
 
     # Least likely class in the prediction set is removed
     # with a probability of norm_proba_excess

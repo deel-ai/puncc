@@ -213,3 +213,16 @@ def test_classwise_lac_accepts_numpy_quantiles_with_torch_predictions():
     classwise_sets = classwise_lac_set(y_pred, scores_quantile)[0]
 
     assert classwise_sets == [[], [2]]
+
+
+def test_raps_randomized_set_matches_randomized_score():
+    # Penalized cumulative masses are 0.45, 0.75, 1.10, 1.30, so with
+    # tau=0.95 the boundary label 2 has randomized score
+    # 0.90 + 0.20 - u * 0.15 in [0.95, 1.10]: it is in the set only
+    # when u is (essentially) 1, i.e. almost never. Dividing the excess
+    # by proba + lambd instead kept it about 40% of the time.
+    y_pred = np.tile(np.array([0.45, 0.30, 0.15, 0.10]), (4000, 1))
+    np.random.seed(0)
+    sets = raps_set(y_pred, scores_quantile=0.95, lambd=0.1, k_reg=1, rand=True)[0]
+    assert np.mean([2 in pred_set for pred_set in sets]) < 0.01
+    assert all(1 in pred_set for pred_set in sets)
