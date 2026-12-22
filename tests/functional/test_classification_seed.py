@@ -30,7 +30,7 @@ from deel.puncc.metrics import (
     classification_mean_coverage,
     classification_mean_size,
 )
-from tests._utils import to_numpy
+from tests._utils import tensor, to_numpy
 from tests._seed import classification_data, ProbabilityModel
 
 
@@ -158,10 +158,10 @@ def test_class_conditional_lac(classification_data, classifier):
         pytest.param(
             lambda model: APS(model, random_state=42),
             {
-                "numpy": (75, 84),
-                "torch": (73, 83),
-                "jax": (73, 85),
-                "tensorflow": (76, 88),
+                "numpy": (74, 85),
+                "torch": (74, 84),
+                "jax": (74, 83),
+                "tensorflow": (78, 86),
             },
             id="aps-randomized",
         ),
@@ -173,10 +173,10 @@ def test_class_conditional_lac(classification_data, classifier):
         pytest.param(
             lambda model: RAPS(model, lambd=0.05, k_reg=1, rand=True, random_state=42),
             {
-                "numpy": (74, 83),
-                "torch": (73, 81),
-                "jax": (73, 83),
-                "tensorflow": (75, 86),
+                "numpy": (72, 81),
+                "torch": (73, 80),
+                "jax": (74, 82),
+                "tensorflow": (78, 86),
             },
             id="raps-randomized",
         ),
@@ -211,3 +211,19 @@ def test_aps_and_raps(classification_data, classifier, factory, reference):
         y_test,
         *reference,
     )
+
+
+@pytest.mark.parametrize("rand", [False, True])
+def test_sparse_aps_at_unit_threshold(rand):
+    # A 30-tree forest can give the true class no votes. All calibration
+    # scores are 1. The test probabilities have a different rounding path:
+    # 30 float32 additions of 1/30 may exceed 1, but all labels still pass.
+    cal = np.zeros((9, 128), dtype=np.float32)
+    cal[:, :2] = [0.75, 0.25]
+    test = np.zeros((1, 128), dtype=np.float32)
+    test[:, :30] = 1 / 30
+    cp = APS(model=lambda p: p, rand=rand, random_state=42)
+    cp.calibrate(tensor(cal), tensor([100] * 9, "int32"))
+    np.testing.assert_array_equal(to_numpy(cp.calibration_context.nc_scores), 1)
+    sets = cp.predict(tensor(test), alpha=0.1).prediction_set
+    np.testing.assert_array_equal(np.sort(to_numpy(sets[0])), np.arange(128))

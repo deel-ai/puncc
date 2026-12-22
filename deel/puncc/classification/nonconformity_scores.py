@@ -24,6 +24,8 @@
 Nonconformity score functions for conformal classification.
 """
 
+from collections.abc import Callable
+
 from deel.puncc.typing import TensorLike, NCScoreFunction
 from deel.puncc import ops
 from deel.puncc.backend.keras import random
@@ -55,7 +57,7 @@ def raps_score(
     lambd: float = 0,
     k_reg: int = 1,
     rand: bool = True,
-    default_u: int = 0,
+    default_u: float = 0,
     random_state: int | None = None,
 ) -> NCScoreFunction:
     """
@@ -73,8 +75,8 @@ def raps_score(
             is applied. Defaults to one.
         rand:
             Whether to multiply the true-class probability by a
-            uniform random variable. When False, its full probability
-            is included.
+            uniform random variable. When False, the multiplier is
+            ``1 - default_u``.
         default_u:
             The default value for the randomization factor when ``rand`` is False.
             Defaults to 0 (include the true class). Has to be in the interval [0, 1].
@@ -91,58 +93,95 @@ def raps_score(
     Notes:
         Equal class probabilities are randomly ordered regardless of ``rand``.
     """
+    ranked_scores = _ranked_raps_scores(
+        lambd, k_reg, rand, default_u, random_state
+    )
+
+    def _raps_score(y_pred: TensorLike, y_true: TensorLike) -> TensorLike:
+        order, scores = ranked_scores(y_pred)
+        ranks = ops.argsort(order, axis=-1)
+        true_rank = ops.take_along_axis(ranks, y_true[..., None], axis=-1)
+        true_score = ops.take_along_axis(scores, true_rank, axis=-1)
+        return ops.squeeze(true_score, axis=-1)
+
+    return _raps_score
+
+
+def _ranked_raps_scores(
+    lambd: float,
+    k_reg: int,
+    rand: bool,
+    default_u: float,
+    random_state: int | None,
+) -> Callable[[TensorLike], tuple[TensorLike, TensorLike]]:
+    """Share the ranking and nc score arithmetic between calibration and prediction."""
     if lambd < 0:
         raise ValueError(f"`lambd` must be >= 0, got {lambd}")
     if k_reg < 0:
         raise ValueError(f"`k_reg` must be >= 0, got {k_reg}")
 
     if not 0 <= default_u <= 1:
-        raise ValueError(  # pragma: no cover
+        raise ValueError(
             f"`default_u` must be in the interval [0, 1], got {default_u}"
         )
 
     seed_generator = None
 
-    def _raps_score(y_pred: TensorLike, y_true: TensorLike) -> TensorLike:
+    def ranked_scores(y_pred: TensorLike) -> tuple[TensorLike, TensorLike]:
+        """Compute ranked nc scores for the given predicted probabilities.
+
+        Args:
+            y_pred: Predicted class probabilities of shape (n, K).
+
+        Returns:
+            A tuple containing:
+                - order: The indices that sort the classes by decreasing probability.
+                - scores: The corresponding ranked nc scores with regularization and randomization applied.
+        """
         nonlocal seed_generator
 
-        # Non set in factory to allow late setting of backend
+        # Delay initialization until the backend has been selected.
         if seed_generator is None and random_state is not None:
             seed_generator = random.SeedGenerator(random_state)
 
-        true_p = ops.squeeze(
-            ops.take_along_axis(y_pred, y_true[..., None], axis=-1), axis=-1
-        )
-
-        # randomization for cases where multiple classes have the same probability as the true class
+        # Randomize ties independently of the boundary randomization.
         tie_break = random.uniform(
             ops.shape(y_pred), dtype=y_pred.dtype, seed=seed_generator
         )
-        true_tie_break = ops.squeeze(
-            ops.take_along_axis(tie_break, y_true[..., None], axis=-1), axis=-1
+        shuffle = ops.argsort(tie_break, axis=-1)
+        shuffled = ops.take_along_axis(y_pred, shuffle, axis=-1)
+        order = ops.take_along_axis(
+            shuffle, ops.argsort(-shuffled, axis=-1), axis=-1
         )
+        sorted_p = ops.take_along_axis(y_pred, order, axis=-1)
+        cdf = ops.cumsum(sorted_p, axis=-1)
+        # Anchor the CDF at one even when, e.g., 30 float32 votes of 1/30
+        # accumulate to 1.0000004. Never divide by a boundary probability.
+        cdf = cdf / cdf[..., -1:]
+        ranks = ops.arange(1, ops.shape(y_pred)[-1] + 1, dtype=cdf.dtype)
+        penalty = lambd * ops.maximum(ranks - k_reg, 0)
+        if not rand and default_u == 0:
+            return order, cdf + penalty
 
-        before_true = ops.logical_or(
-            y_pred > true_p[..., None],
-            ops.logical_and(
-                y_pred == true_p[..., None],
-                tie_break < true_tie_break[..., None],
-            ),
+        # Angelopoulos et al., Eq. (4): one uniform per observation, shared
+        # by all candidate labels. A zero-mass interval has equal endpoints.
+        before = ops.concatenate(
+            [ops.zeros_like(cdf[..., :1]), cdf[..., :-1]], axis=-1
         )
-        rho = ops.sum(ops.where(before_true, y_pred, 0), axis=-1)
-        rank = ops.sum(ops.cast(before_true, "int32"), axis=-1) + 1
-        regul = lambd * ops.maximum(ops.cast(rank, true_p.dtype) - k_reg, 0)
         if rand:
-            u = 1 - random.uniform(ops.shape(true_p), seed=seed_generator)
+            draws = random.uniform(
+                ops.shape(cdf)[:-1], dtype=cdf.dtype, seed=seed_generator
+            )
+            fraction = ops.expand_dims(draws, axis=-1)
         else:
-            u = ops.ones_like(true_p) * default_u
-        return rho + (1 - u) * true_p + regul
+            fraction = 1 - default_u
+        return order, before + fraction * (cdf - before) + penalty
 
-    return _raps_score
+    return ranked_scores
 
 
 def aps_score(
-    rand: bool = True, default_u: int = 0, random_state: int | None = None
+    rand: bool = True, default_u: float = 0, random_state: int | None = None
 ) -> NCScoreFunction:
     """
     Return an Adaptive Prediction Sets (APS) score function.

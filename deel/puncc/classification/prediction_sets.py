@@ -24,9 +24,11 @@
 Prediction set construction functions for conformal classification.
 """
 
+from random import Random
+
 from deel.puncc.typing import TensorLike, PredSetFunction
 from deel.puncc import ops
-from deel.puncc.backend.keras import random
+from deel.puncc.classification.nonconformity_scores import _ranked_raps_scores
 
 
 def _lac_set(
@@ -60,7 +62,7 @@ def raps_set(
     lambd: float = 0,
     k_reg: int = 1,
     rand: bool = True,
-    default_u: int = 0,
+    default_u: float = 0,
     random_state: int | None = None,
 ) -> PredSetFunction:
     """
@@ -78,8 +80,9 @@ def raps_set(
             Whether to randomize inclusion of the boundary class.
             When False, boundary inclusion is deterministic.
         default_u:
-            The default value for the randomization factor when ``rand`` is False.
-            Defaults to 0. Has to be in the interval [0, 1].
+            With ``rand=False``, zero keeps the conservative crossing label
+            (RAPS Algorithm 3). Values in (0, 1] instead invert the score
+            with the corresponding fixed ``default_u``.
 
     Returns:
         A function accepting class probabilities of shape ``(n, K)`` and a calibration threshold, and
@@ -94,81 +97,24 @@ def raps_set(
         Ties are randomly broken regardless of ``rand``.
     """
 
-    # TODO : I think this implementation is clearly suboptimal, see if it can be improved
-    if lambd < 0:
-        raise ValueError(f"`lambd` must be >= 0, got {lambd}")
-    if k_reg < 0:
-        raise ValueError(f"`k_reg` must be >= 0, got {k_reg}")
-
-    if not 0 <= default_u <= 1:
-        raise ValueError(  # pragma: no cover
-            f"`default_u` must be in the interval [0, 1], got {default_u}"
-        )
-
-    seed_generator = None
+    # Derive a separate prediction stream even when both factories receive
+    # the same seed. Replaying calibration draws violates APS Algorithm 1.
+    seed = None if random_state is None else Random(random_state).getrandbits(31)
+    ranked_scores = _ranked_raps_scores(lambd, k_reg, rand, default_u, seed)
 
     def _raps_set(
         y_pred: TensorLike, quantile: float | TensorLike
     ) -> list[TensorLike]:
 
-        nonlocal seed_generator
-
-        # Non set in factory to allow late setting of backend
-        if seed_generator is None and random_state is not None:
-            seed_generator = random.SeedGenerator(random_state)
-
-        # Shuffle the predictions to break ties randomly
-        tie_break = random.uniform(
-            ops.shape(y_pred), dtype=y_pred.dtype, seed=seed_generator
-        )
-        tie_order = ops.argsort(tie_break, axis=-1)
-        shuffled_p = ops.take_along_axis(y_pred, tie_order, axis=-1)
-        order = ops.argsort(-shuffled_p, axis=-1)
-        sorted_index = ops.take_along_axis(tie_order, order, axis=-1)
-        sorted_p = ops.take_along_axis(y_pred, sorted_index, axis=-1)
-
-        cs = ops.cumsum(sorted_p, axis=-1)
-
-        K = ops.shape(y_pred)[-1]
-        ranks = ops.arange(1, K + 1, dtype=cs.dtype)
-        penalty = lambd * ops.maximum(ranks - k_reg, 0)
-        penal_cs = cs + penalty
-
+        order, scores = ranked_scores(y_pred)
         quantile = ops.reshape(
-            ops.cast(ops.convert_to_tensor(quantile), penal_cs.dtype), (-1,)
+            ops.cast(ops.convert_to_tensor(quantile), scores.dtype), (-1, 1)
         )
-        index_limit = (
-            ops.sum(
-                penal_cs <= ops.expand_dims(quantile, axis=-1),
-                axis=-1,
-            )
-            + 1
-        )
-
-        index_limit = ops.minimum(index_limit, K)
-
-        if rand:
-            u = random.uniform(ops.shape(index_limit), seed=seed_generator)
-
-            last_pos = ops.maximum(index_limit - 1, 0)
-            last_pos_exp = ops.expand_dims(last_pos, axis=-1)
-
-            cs_at_last = ops.take_along_axis(cs, last_pos_exp, axis=-1)[..., 0]
-            p_at_last = ops.take_along_axis(sorted_p, last_pos_exp, axis=-1)[
-                ..., 0
-            ]
-
-            reg_at_L = lambd * ops.maximum(
-                ops.cast(index_limit, cs.dtype) - k_reg, 0
-            )
-
-            v = (quantile - cs_at_last - reg_at_L + p_at_last) / p_at_last
-            v = ops.clip(v, 0, 1)
-            exclude_last = ops.where(v <= u, 1, 0)
-            index_limit = ops.maximum(index_limit - exclude_last, 0)
-        else:
-            index_limit = ops.maximum(index_limit - default_u, 0)
-        return [p[:lim] for p, lim in zip(sorted_index, index_limit)]
+        # Scores are nondecreasing by rank, so passing labels form a prefix.
+        sizes = ops.sum(scores <= quantile, axis=-1)
+        if not rand and default_u == 0:
+            sizes = ops.minimum(sizes + 1, ops.shape(order)[-1])
+        return [labels[:size] for labels, size in zip(order, sizes)]
 
     return _raps_set
 

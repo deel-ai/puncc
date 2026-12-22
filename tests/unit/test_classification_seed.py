@@ -99,3 +99,14 @@ def test_nonrandomized_aps_scores(classification_data):
 def test_raps_rejects_invalid_parameters(kwargs):
     with pytest.raises(ValueError):
         RAPS(model=ProbabilityModel(), **kwargs)
+
+
+@pytest.mark.parametrize("dtype", ["float16", "float32", "float64"])
+def test_raps_prediction_does_not_replay_calibration_draws(dtype):
+    # At p=1 the calibration scores are exactly the boundary draws. If the
+    # streams restart, every draw exceeds its own slightly reduced threshold.
+    cp = RAPS(model=lambda p: p, random_state=42)
+    p = tensor(np.ones((64, 1)), dtype)
+    q = cp.nc_score_function(p, tensor(np.zeros(64), "int32"))
+    sets = cp.pred_set_function(p, q - 0.01)
+    assert {len(s) for s in sets} == {0, 1}

@@ -396,7 +396,10 @@ class RAPS(SplitConformalPredictor):
         lambd: Non-negative regularization strength. Defaults to 0, corresponding to APS without regularization.
         k_reg: Non-negative rank threshold beyond which regularization is applied. Defaults to 1.
         rand: Whether to randomize the inclusion of the last class.
-            Defaults to True.
+            If False, use full cumulative scores for calibration and include
+            the first class beyond the threshold, if any. Defaults to True.
+        random_state: Seed for reproducible tie breaking and boundary draws.
+            Calibration and prediction use separate streams.
         fit_function: Optional custom function used to train the model.
             Defaults to None.
 
@@ -489,7 +492,6 @@ class RAPS(SplitConformalPredictor):
         print(f"Average prediction set size: {np.round(size, 2)}")
     """
 
-    # TODO : add random state propagation to control randomized tie breaking
     def __init__(
         self,
         model,
@@ -528,6 +530,10 @@ class APS(RAPS):
 
     Args:
         model: Predictive model returning class probabilities with shape (n_samples, n_classes).
+        rand: If False, calibrate on full cumulative scores and retain the
+            first class beyond the threshold, if any. Defaults to True.
+        random_state: Seed for reproducible tie breaking and boundary draws.
+            Calibration and prediction use separate streams.
         fit_function: Optional custom function used to train the model.
             Defaults to None.
 

@@ -171,9 +171,10 @@ def test_raps_score_regularization(lambd, k_reg, expected):
     [
         ({"lambd": -0.1}, "`lambd` must be >= 0"),
         ({"k_reg": -1}, "`k_reg` must be >= 0"),
+        ({"default_u": 1.1}, "`default_u` must be in the interval"),
     ],
 )
-def test_raps_score_rejects_negative_parameters(parameters, message):
+def test_raps_score_rejects_invalid_parameters(parameters, message):
     with pytest.raises(ValueError, match=message):
         scores.raps_score(**parameters)
 

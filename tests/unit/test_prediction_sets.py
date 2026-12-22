@@ -253,12 +253,32 @@ def test_adaptive_sets_randomized_boundary(monkeypatch, factory):
     monkeypatch.setattr(random, "uniform", lambda *args, **kwargs: next(draws))
     parameters = {"lambd": 0.125, "k_reg": 1} if factory is raps_set else {}
     # In both cases the boundary class has inclusion probability 1/2.
-    # Check U below, exactly on, and above that probability.
+    # RAPS Eq. (4) includes equality as well as draws below the cutoff.
     quantile = 0.875 if factory is raps_set else 0.75
 
     result = factory(**parameters)(prediction, quantile)
 
-    assert_label_sets(result, [[1, 2], [1], [1]])
+    assert_label_sets(result, [[1, 2], [1, 2], [1]])
+
+
+@pytest.mark.parametrize("rand", [False, True])
+def test_sparse_raps_penalizes_zero_mass_ranks(rand):
+    # Ranks 3 and 4 have scores 1.25 and 1.5 even though p=0. Only the
+    # conservative rule adds rank 4. In particular q >= 1 is not a shortcut.
+    p = tensor([[0.75, 0.25, 0.0, 0.0]], "float32")
+    predict = raps_set(lambd=0.25, k_reg=2, rand=rand, random_state=42)
+    with np.errstate(divide="raise", invalid="raise"):
+        labels = to_numpy(predict(p, 1.25)[0])
+    np.testing.assert_array_equal(labels[:2], [0, 1])
+    assert len(labels) == (3 if rand else 4)
+
+
+@pytest.mark.parametrize("u,expected", [(1, [0, 1]), (0.5, [0])])
+def test_fixed_raps_inverts_nonzero_default_u(u, expected):
+    p = tensor([[0.625, 0.25, 0.125]], "float32")
+    predict = raps_set(rand=False, default_u=u)
+    assert_label_sets(predict(p, 0.625), [expected])
+    assert_label_sets(predict(p, np.inf), [[0, 1, 2]])
 
 
 @pytest.mark.parametrize("factory", [aps_set, raps_set])
