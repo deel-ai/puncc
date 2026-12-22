@@ -225,7 +225,9 @@ class WeightedQuantileMixin(SplitConformalPredictor):
         Returns:
             The updated calibration context containing nonconformity scores and calibration weights.
         """
-        calibration_context = super().compute_calibration_state(calibration_context)
+        calibration_context = super().compute_calibration_state(
+            calibration_context
+        )
         calibration_context.calibration_weights = self.weight_function(
             calibration_context.X_calib
         )
@@ -391,7 +393,9 @@ class LocallyScaledMixin(SplitConformalPredictor):
             Scale estimates are broadcast over any additional score
             dimensions, allowing multivariate nonconformity scores.
         """
-        calibration_context = super().compute_calibration_state(calibration_context)
+        calibration_context = super().compute_calibration_state(
+            calibration_context
+        )
         scores = calibration_context.nc_scores
         scale = self._scale(calibration_context.X_calib)
         # Add singleton dimensions after the sample dimension to match multivariate nonconformity scores.
@@ -402,7 +406,14 @@ class LocallyScaledMixin(SplitConformalPredictor):
         calibration_context.nc_scores = scores / (scale + self.eps)
         return calibration_context
 
-    def conformalize(self, prediction, alpha, calibration_context=None, *, X=None):
+    def conformalize(
+        self,
+        prediction,
+        alpha,
+        calibration_context: CalibrationContext,
+        *,
+        X=None,
+    ):
         """
         Construct prediction sets using locally rescaled conformal quantiles.
 
@@ -433,10 +444,14 @@ class LocallyScaledMixin(SplitConformalPredictor):
             Scale estimates are broadcast over additional dimensions when working with multivariate scores.
         """
         if not hasattr(calibration_context, "nc_scores"):
-            raise RuntimeError("The conformal predictor has not been calibrated yet.")
+            raise RuntimeError(
+                "The conformal predictor has not been calibrated yet."
+            )
 
         if X is None:
-            raise ValueError("X is required for locally scaled conformal prediction.")
+            raise ValueError(
+                "X is required for locally scaled conformal prediction."
+            )
 
         quantile = self._get_quantile(alpha, calibration_context, X=X)
         scale = self._scale(X)
@@ -491,7 +506,9 @@ class LocallyAdaptiveMixin(LocallyScaledMixin):
     ):
         dispersion_estimator = make_predictor(dispersion_estimator)
         self.dispersion_estimation_function = dispersion_estimation_function
-        self.dispersion_estimator_fit_function = dispersion_estimator_fit_function
+        self.dispersion_estimator_fit_function = (
+            dispersion_estimator_fit_function
+        )
         super().__init__(*args, scale_function=dispersion_estimator, **kwargs)
 
     def fit(
@@ -588,7 +605,9 @@ class LeverageWeightedMixin(LocallyScaledMixin):
             **kwargs,
         )
 
-    def fit(self, X: Iterable[Any], y: Iterable[Any] | None = None, **kwargs) -> Self:
+    def fit(
+        self, X: Iterable[Any], y: Iterable[Any] | None = None, **kwargs
+    ) -> Self:
         super().fit(X, y, **kwargs)
         return self.fit_leverage(X)
 
@@ -619,7 +638,9 @@ class LeverageWeightedMixin(LocallyScaledMixin):
         self._feature_scale = ops.std(X, axis=0)
 
         if ops.item(ops.any(self._feature_scale == 0)):
-            raise ValueError("LeverageWeightedCP requires non-constant features.")
+            raise ValueError(
+                "LeverageWeightedCP requires non-constant features."
+            )
 
         X = (X - self._feature_mean) / self._feature_scale
         self._gram_pinv = ops.pinv(ops.transpose(X) @ X)
@@ -627,7 +648,9 @@ class LeverageWeightedMixin(LocallyScaledMixin):
 
     def _leverage(self, X):
         if self._gram_pinv is None:
-            raise RuntimeError("Call fit() or fit_leverage() before calibration.")
+            raise RuntimeError(
+                "Call fit() or fit_leverage() before calibration."
+            )
 
         X = (ops.array(X) - self._feature_mean) / self._feature_scale
         return ops.sum((X @ self._gram_pinv) * X, axis=-1)

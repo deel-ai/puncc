@@ -70,7 +70,7 @@ def test_local_scale_column_vector_and_multioutput_intervals():
         to_numpy(result.prediction_set), [[[-3, 3], [-6, 6]], [[-6, 6], [-12, 12]]]
     )
     with pytest.raises(RuntimeError, match="not been calibrated"):
-        cp.conformalize(tensor([1.0]), 0.5)
+        cp.conformalize(tensor([1.0]), 0.5, CalibrationContext())
     with pytest.raises(ValueError, match="X is required"):
         cp.conformalize(tensor([1.0]), 0.5, cp.calibration_context)
 
