@@ -100,7 +100,7 @@ def raps_set(
     if k_reg < 0:
         raise ValueError(f"`k_reg` must be >= 0, got {k_reg}")
 
-    if not (0 <= default_u <= 1):
+    if not 0 <= default_u <= 1:
         raise ValueError(  # pragma: no cover
             f"`default_u` must be in the interval [0, 1], got {default_u}"
         )
