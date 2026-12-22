@@ -23,6 +23,7 @@
 """
 This module provides plotting functions for conformal prediction.
 """
+
 from typing import Optional
 
 import matplotlib
@@ -40,7 +41,7 @@ LARGE_SIZE = 15
 HUGE_SIZE = 16
 
 custom_rc_params = {
-    "font.family": "Times New Roman",
+    "font.family": "serif",
     "ytick.labelsize": BIGGER_SIZE,
     "xtick.labelsize": BIGGER_SIZE,
     "axes.labelsize": LARGE_SIZE,
@@ -186,8 +187,10 @@ def plot_prediction_intervals(  # pylint: disable=too-many-branches
         if y_pred is not None:
             y_pred = y_pred[sorted_idx]
 
-        y_pred_lower = y_pred_lower[sorted_idx]
-        y_pred_upper = y_pred_upper[sorted_idx]
+        if y_pred_lower is not None:
+            y_pred_lower = y_pred_lower[sorted_idx]
+        if y_pred_upper is not None:
+            y_pred_upper = y_pred_upper[sorted_idx]
 
     # Checks if user is plotting an interval
     plot_interval = False
@@ -236,10 +239,20 @@ def plot_prediction_intervals(  # pylint: disable=too-many-branches
 
         # plot interval
         ax.plot(
-            X, y_pred_upper, "--", color=interval_color, linewidth=1.2, alpha=0.85
+            X,
+            y_pred_upper,
+            "--",
+            color=interval_color,
+            linewidth=1.2,
+            alpha=0.85,
         )
         ax.plot(
-            X, y_pred_lower, "--", color=interval_color, linewidth=1.2, alpha=0.85
+            X,
+            y_pred_lower,
+            "--",
+            color=interval_color,
+            linewidth=1.2,
+            alpha=0.85,
         )
         ax.fill_between(
             x=X,
@@ -353,9 +366,7 @@ def draw_bounding_box(
     if box is not None:
         # Draw the actual bounding box
         im_with_rectangle = ImageDraw.Draw(im)
-        im_with_rectangle.rounded_rectangle(
-            box, outline=color, width=2, radius=1
-        )
+        im_with_rectangle.rounded_rectangle(box, outline=color, width=2, radius=1)
         # Draw the label
         im_with_rectangle.text(
             (box[0] + 3, box[1]), label, fill=color, stroke_fill=color
