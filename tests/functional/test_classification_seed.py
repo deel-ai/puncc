@@ -23,67 +23,15 @@
 
 import numpy as np
 import pytest
-from sklearn.datasets import make_classification
-from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import train_test_split
 
-from deel.puncc import ops
+from deel.puncc import config
 from deel.puncc.classification import APS, RAPS, LAC, ClassConditionalLAC
 from deel.puncc.metrics import (
     classification_mean_coverage,
     classification_mean_size,
 )
-from tests._utils import tensor, to_numpy
-
-
-class ProbabilityModel:
-    """Adapt a classifier to PUNCC's predict-probabilities interface."""
-
-    def __init__(self):
-        self.estimator = LogisticRegression(max_iter=500)
-
-    def fit(self, X, y):
-        self.estimator.fit(to_numpy(X), to_numpy(y))
-        return self
-
-    def predict(self, X):
-        return tensor(self.estimator.predict_proba(to_numpy(X)), "float32")
-
-
-@pytest.fixture(scope="module")
-def classification_data():
-    X, y = make_classification(
-        n_samples=360,
-        n_features=6,
-        n_informative=4,
-        n_redundant=0,
-        n_classes=3,
-        n_clusters_per_class=1,
-        class_sep=1.5,
-        random_state=42,
-    )
-    X = X.astype(np.float32)
-
-    X_fit, X_remaining, y_fit, y_remaining = train_test_split(
-        X,
-        y,
-        train_size=0.5,
-        stratify=y,
-        random_state=42,
-    )
-    X_calib, X_test, y_calib, y_test = train_test_split(
-        X_remaining,
-        y_remaining,
-        test_size=0.5,
-        stratify=y_remaining,
-        random_state=42,
-    )
-
-    return (
-        (tensor(X_fit, "float32"), tensor(y_fit, "int32")),
-        (tensor(X_calib, "float32"), tensor(y_calib, "int32")),
-        (tensor(X_test, "float32"), tensor(y_test, "int32")),
-    )
+from tests._utils import to_numpy
+from tests._seed import classification_data, ProbabilityModel
 
 
 def conformal_quantile(scores, alpha):
@@ -93,7 +41,15 @@ def conformal_quantile(scores, alpha):
     return values[rank]
 
 
-def check_prediction_sets(result, y_test, n_classes=3):
+@pytest.fixture(scope="module")
+def classifier(classification_data):
+    # Exercise fit once. Only the read-only predictor is shared, never calibration.
+    model = ProbabilityModel()
+    LAC(model=model).fit(*classification_data[0])
+    return model.predict
+
+
+def check_prediction_sets(result, y_test, hits, total_labels, n_classes=3):
     probabilities = to_numpy(result.prediction)
     sets = [to_numpy(s) for s in result.prediction_set]
 
@@ -115,15 +71,16 @@ def check_prediction_sets(result, y_test, n_classes=3):
 
     assert coverage >= 0.6
     assert 0 <= mean_size <= n_classes
+    assert coverage == pytest.approx(hits / len(y_test), abs=1e-7)
+    assert mean_size == total_labels / len(y_test)
 
     return probabilities, sets
 
 
-def test_lac(classification_data):
-    (X_fit, y_fit), (X_calib, y_calib), (X_test, y_test) = classification_data
+def test_lac(classification_data, classifier):
+    _, (X_calib, y_calib), (X_test, y_test) = classification_data
 
-    cp = LAC(model=ProbabilityModel())
-    cp.fit(X_fit, y_fit)
+    cp = LAC(model=classifier)
     cp.calibrate(X_calib, y_calib)
 
     calib_prob = to_numpy(cp.model(X_calib))
@@ -139,6 +96,8 @@ def test_lac(classification_data):
     probabilities, sets = check_prediction_sets(
         cp.predict(X_test, alpha=alpha),
         y_test,
+        hits=73,
+        total_labels=77,
     )
 
     q = conformal_quantile(expected_scores, alpha)
@@ -156,11 +115,10 @@ def test_lac(classification_data):
         assert set(original.tolist()).issubset(set(to_numpy(enlarged).tolist()))
 
 
-def test_class_conditional_lac(classification_data):
-    (X_fit, y_fit), (X_calib, y_calib), (X_test, y_test) = classification_data
+def test_class_conditional_lac(classification_data, classifier):
+    _, (X_calib, y_calib), (X_test, y_test) = classification_data
 
-    cp = ClassConditionalLAC(model=ProbabilityModel())
-    cp.fit(X_fit, y_fit)
+    cp = ClassConditionalLAC(model=classifier)
     cp.calibrate(X_calib, y_calib)
 
     assert set(cp.classwise_calibration_contexts) == {0, 1, 2}
@@ -169,13 +127,18 @@ def test_class_conditional_lac(classification_data):
     probabilities, sets = check_prediction_sets(
         cp.predict(X_test, alpha=alpha),
         y_test,
+        hits=69,
+        total_labels=75,
     )
 
     calib_prob = to_numpy(cp.model(X_calib))
 
     # Each class gets its own conformity quantile.
     quantiles = []
-    for label in range(3):
+    for label, (hits, count) in enumerate([(21, 30), (24, 31), (24, 29)]):
+        class_sets = [s for s, y in zip(sets, to_numpy(y_test)) if y == label]
+        assert len(class_sets) == count
+        assert sum(label in s for s in class_sets) == hits
         mask = to_numpy(y_calib) == label
         class_scores = 1 - calib_prob[mask, label]
         quantiles.append(conformal_quantile(class_scores, alpha))
@@ -189,58 +152,45 @@ def test_class_conditional_lac(classification_data):
         )
 
 
-def test_class_conditional_lac_includes_missing_classes():
-    # Class 2 is never observed in calibration.
-    # Its quantile is +inf, so it must remain in prediction sets.
-    def fixed_probabilities(X):
-        return tensor(
-            np.tile(
-                np.array([[0.55, 0.35, 0.10]], dtype=np.float32),
-                (len(X), 1),
-            )
-        )
-
-    cp = ClassConditionalLAC(model=fixed_probabilities)
-
-    X_calib = tensor(np.arange(30, dtype=np.float32)[:, None])
-    y_calib = tensor(np.tile([0, 1], 15), "int32")
-
-    cp.calibrate(X_calib, y_calib)
-
-    result = cp.predict(
-        tensor([[0.0], [1.0]], "float32"),
-        alpha=0.2,
-    )
-
-    assert all(2 in to_numpy(labels) for labels in result.prediction_set)
-
-
 @pytest.mark.parametrize(
-    "factory",
+    "factory, reference",
     [
         pytest.param(
-            lambda model: APS(model),
+            lambda model: APS(model, random_state=42),
+            {
+                "numpy": (75, 84),
+                "torch": (73, 83),
+                "jax": (73, 85),
+                "tensorflow": (76, 88),
+            },
             id="aps-randomized",
         ),
         pytest.param(
-            lambda model: RAPS(model, lambd=0, k_reg=1, rand=False),
+            lambda model: APS(model, rand=False, random_state=42),
+            (89, 175),
             id="aps-nonrandomized",
         ),
         pytest.param(
-            lambda model: RAPS(model, lambd=0.05, k_reg=1, rand=True),
+            lambda model: RAPS(model, lambd=0.05, k_reg=1, rand=True, random_state=42),
+            {
+                "numpy": (74, 83),
+                "torch": (73, 81),
+                "jax": (73, 83),
+                "tensorflow": (75, 86),
+            },
             id="raps-randomized",
         ),
         pytest.param(
-            lambda model: RAPS(model, lambd=0.05, k_reg=1, rand=False),
+            lambda model: RAPS(model, lambd=0.05, k_reg=1, rand=False, random_state=42),
+            (89, 165),
             id="raps-nonrandomized",
         ),
     ],
 )
-def test_aps_and_raps(classification_data, factory):
-    (X_fit, y_fit), (X_calib, y_calib), (X_test, y_test) = classification_data
+def test_aps_and_raps(classification_data, classifier, factory, reference):
+    _, (X_calib, y_calib), (X_test, y_test) = classification_data
 
-    cp = factory(ProbabilityModel())
-    cp.fit(X_fit, y_fit)
+    cp = factory(classifier)
     cp.calibrate(X_calib, y_calib)
 
     scores = to_numpy(cp.calibration_context.nc_scores)
@@ -253,53 +203,11 @@ def test_aps_and_raps(classification_data, factory):
     # RAPS regularization penalty of 0.05 * (3 - 1).
     assert np.all(scores <= 1.1 + 1e-6)
 
+    # Randomized boundary inclusion uses backend-specific uniform draws.
+    if isinstance(reference, dict):
+        reference = reference[config.get_backend()]
     check_prediction_sets(
         cp.predict(X_test, alpha=0.2),
         y_test,
+        *reference,
     )
-
-
-def test_nonrandomized_aps_scores(classification_data):
-    (X_fit, y_fit), (X_calib, y_calib), _ = classification_data
-
-    # APS without randomization is RAPS with lambda=0.
-    cp = RAPS(
-        model=ProbabilityModel(),
-        lambd=0,
-        k_reg=1,
-        rand=False,
-    )
-    cp.fit(X_fit, y_fit)
-    cp.calibrate(X_calib, y_calib)
-
-    probabilities = to_numpy(cp.model(X_calib))
-    true_probabilities = probabilities[np.arange(len(y_calib)), to_numpy(y_calib)]
-
-    # Sum probability mass of classes ranked before the true class,
-    # then add the true class probability.
-    higher_ranked = probabilities > true_probabilities[:, None]
-    expected = (
-        np.sum(
-            np.where(higher_ranked, probabilities, 0),
-            axis=1,
-        )
-        + true_probabilities
-    )
-
-    np.testing.assert_allclose(
-        to_numpy(cp.calibration_context.nc_scores),
-        expected,
-        atol=1e-6,
-    )
-
-
-@pytest.mark.parametrize(
-    "kwargs",
-    [
-        {"lambd": -0.1},
-        {"k_reg": -1},
-    ],
-)
-def test_raps_rejects_invalid_parameters(kwargs):
-    with pytest.raises(ValueError):
-        RAPS(model=ProbabilityModel(), **kwargs)

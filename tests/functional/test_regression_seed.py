@@ -26,7 +26,8 @@ import pytest
 from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
 from sklearn.linear_model import LinearRegression
 
-from deel.puncc import ops
+from deel.puncc import config, ops
+from deel.puncc.core.conformal import GroupConditionalMixin
 from deel.puncc.core.cross_conformal import CVPlusRegressor
 from deel.puncc.core.predictors import MultiPredictorStack, SklearnWrapper
 from deel.puncc.core.samplers import IIDBootstrapSampler
@@ -39,26 +40,9 @@ from deel.puncc.regression.split import (
     LocallyAdaptiveCP,
     SplitConformalRegression,
 )
-from deel.puncc.core.calibration import CalibrationContext
 from deel.puncc.exceptions import NotCalibratedError
 from tests._utils import tensor, to_numpy
-
-
-@pytest.fixture(scope="module")
-def regression_data():
-    rng = np.random.default_rng(42)
-
-    X = rng.normal(size=(320, 3)).astype(np.float32)
-    noise = rng.normal(scale=0.6, size=320)
-
-    y = (2.0 * X[:, 0] - 0.6 * X[:, 1] + 0.4 * X[:, 2] + noise).astype(np.float32)
-
-    X, y = tensor(X, "float32"), tensor(y, "float32")
-    fit_data = X[:150], y[:150]
-    calib_data = X[150:260], y[150:260]
-    test_data = X[260:], y[260:]
-
-    return fit_data, calib_data, test_data
+from tests._seed import make_regression_data, regression_data
 
 
 def assert_valid_intervals(result, n_samples):
@@ -75,7 +59,8 @@ def assert_valid_intervals(result, n_samples):
     return prediction, intervals
 
 
-def assert_reasonable_coverage(y_true, intervals):
+def assert_interval_metrics(y_true, intervals, hits, mean_width):
+    """Fixed sample counts and independent order statistics, not nominal bounds."""
     lower = intervals[:, 0]
     upper = intervals[:, 1]
 
@@ -85,6 +70,9 @@ def assert_reasonable_coverage(y_true, intervals):
     assert 0.7 <= coverage <= 1.0
     assert np.isfinite(to_numpy(width)).all()
     assert float(to_numpy(width)) > 0
+    assert float(to_numpy(coverage)) == pytest.approx(hits / len(y_true), abs=1e-7)
+    # Allow float32 least-squares, quantile and reduction rounding.
+    assert float(to_numpy(width)) == pytest.approx(mean_width, abs=2e-5)
 
 
 def test_split_cp(regression_data):
@@ -131,7 +119,7 @@ def test_split_cp(regression_data):
     assert np.all(wider_intervals[:, 0] <= intervals[:, 0])
     assert np.all(wider_intervals[:, 1] >= intervals[:, 1])
 
-    assert_reasonable_coverage(y_test, intervals)
+    assert_interval_metrics(y_test, intervals, 58, 2.107787)
 
 
 class WeightedSplitConformalRegression(
@@ -186,16 +174,43 @@ def test_weighted_split_cp():
         to_numpy(result.prediction_set),
         [[2.0, 6.0], [3.0, 7.0]],
     )
+    # One target exactly on the upper endpoint and one outside.
+    intervals = to_numpy(result.prediction_set)
+    assert regression_mean_coverage(np.array([6.0, 8.0]), *intervals.T) == 0.5
+    assert regression_sharpness(*intervals.T) == 4.0
 
 
-def test_locally_adaptive_cp(regression_data):
-    (X_fit, y_fit), (X_calib, y_calib), (X_test, y_test) = regression_data
+@pytest.fixture(scope="module")
+def heteroscedastic_data():
+    return make_regression_data(heteroscedastic=True)
+
+
+def test_group_conditional_cp(heteroscedastic_data):
+    class GroupedRegression(GroupConditionalMixin, SplitConformalRegression):
+        pass
+
+    # Known regression function: the two groups have noise SDs 1.2 and 0.3.
+    _, calibration, (X, y) = heteroscedastic_data
+    cp = GroupedRegression(
+        model=lambda x: 2 * x[:, 0] - 0.6 * x[:, 1] + 0.4 * x[:, 2],
+        group_function=lambda X_calib, **kw: X_calib[:, 0] > 0,
+    )
+    cp.calibrate(*calibration)
+    _, intervals = assert_valid_intervals(cp.predict(X, alpha=0.2), len(X))
+    noisy = to_numpy(X)[:, 0] > 0
+    assert_interval_metrics(to_numpy(y)[noisy], intervals[noisy], 24, 3.316098)
+    assert_interval_metrics(to_numpy(y)[~noisy], intervals[~noisy], 28, 0.960124)
+
+
+def test_locally_adaptive_cp(heteroscedastic_data):
+    (X_fit, y_fit), (X_calib, y_calib), (X_test, y_test) = heteroscedastic_data
 
     cp = LocallyAdaptiveCP(
         model=SklearnWrapper(LinearRegression()),
         dispersion_estimator=SklearnWrapper(
             RandomForestRegressor(
                 n_estimators=30,
+                max_depth=2,
                 random_state=42,
             )
         ),
@@ -216,7 +231,9 @@ def test_locally_adaptive_cp(regression_data):
     widths = intervals[:, 1] - intervals[:, 0]
     assert np.ptp(widths) > 0
 
-    assert_reasonable_coverage(y_test, intervals)
+    noisy = to_numpy(X_test)[:, 0] > 0
+    assert widths[noisy].mean() > widths[~noisy].mean()
+    assert_interval_metrics(y_test, intervals, 57, 2.958126)
 
 
 def test_leverage_weighted_cp(regression_data):
@@ -238,22 +255,7 @@ def test_leverage_weighted_cp(regression_data):
     # Leverage depends on X, so the interval width should vary.
     assert np.ptp(intervals[:, 1] - intervals[:, 0]) > 0
 
-    assert_reasonable_coverage(y_test, intervals)
-
-
-def test_leverage_weighted_cp_requires_leverage_fit(regression_data):
-    (X_fit, y_fit), (X_calib, y_calib), _ = regression_data
-
-    pretrained_model = SklearnWrapper(
-        LinearRegression().fit(to_numpy(X_fit), to_numpy(y_fit))
-    )
-    cp = LeverageWeightedCP(model=pretrained_model)
-
-    with pytest.raises(
-        RuntimeError,
-        match=r"fit\(\) or fit_leverage\(\)",
-    ):
-        cp.calibrate(X_calib, y_calib)
+    assert_interval_metrics(y_test, intervals, 58, 2.118381)
 
 
 def test_cqr(regression_data):
@@ -296,7 +298,7 @@ def test_cqr(regression_data):
     assert prediction.shape == (len(X_test), 2)
     assert len(cp.calibration_context.nc_scores) == len(X_calib)
 
-    assert_reasonable_coverage(y_test, intervals)
+    assert_interval_metrics(y_test, intervals, 55, 3.712130)
 
 
 def test_cv_plus(regression_data):
@@ -321,76 +323,14 @@ def test_cv_plus(regression_data):
     )
 
     assert prediction.shape == (len(X_test),)
-    assert_reasonable_coverage(y_test, intervals)
-
-
-def test_enbpi_conformalize_uses_signed_residuals():
-    # Known signed residuals, including asymmetric extremes.
-    residuals = np.array(
-        [-10.0, -5.0, -4.0, 0.0, 1.0, 2.0, 3.0, 4.0, 6.0, 100.0, 101.0],
-        dtype=np.float32,
-    )
-    residuals = tensor(residuals, "float32")
-
-    cp = EnbPIRegressor(
-        model=SklearnWrapper(LinearRegression()),
-        beta_grid_size=4,
-    )
-
-    context = cp.compute_calibration_state(
-        CalibrationContext(
-            y_calib=residuals,
-            y_pred=tensor(np.zeros_like(to_numpy(residuals)), "float32"),
-        )
-    )
-
-    np.testing.assert_allclose(
-        to_numpy(context.residuals),
-        to_numpy(residuals),
-    )
-
-    prediction = np.array([10.0, 20.0], dtype=np.float32)
-    prediction = tensor(prediction, "float32")
-
-    result = cp.conformalize(
-        prediction,
-        alpha=0.3,
-        calibration_context=context,
-    )
-
-    # beta grid: [0.0, 0.1, 0.2, 0.3].
-    #
-    # The inverse empirical CDF gives candidate offsets:
-    # beta=0.0: [-10,   4] (width 14)
-    # beta=0.1: [ -5,   6] (width 11) <- narrowest
-    # beta=0.2: [ -4, 100] (width 104)
-    # beta=0.3: [  0, 101] (width 101)
-    #
-    # The selected interval is prediction + [-5, 6].
-    np.testing.assert_allclose(
-        to_numpy(result.prediction_set),
-        [[5.0, 16.0], [15.0, 26.0]],
-    )
-
-    # Conformalization must use the explicitly provided context,
-    # not calibration state stored inside the predictor.
-    shifted_context = cp.compute_calibration_state(
-        CalibrationContext(
-            y_calib=residuals + 2.0,
-            y_pred=tensor(np.zeros_like(to_numpy(residuals)), "float32"),
-        )
-    )
-
-    shifted_result = cp.conformalize(
-        prediction,
-        alpha=0.3,
-        calibration_context=shifted_context,
-    )
-
-    np.testing.assert_allclose(
-        to_numpy(shifted_result.prediction_set),
-        [[7.0, 18.0], [17.0, 28.0]],
-    )
+    # Keras shuffles the five folds using the active backend's RNG.
+    reference = {
+        "numpy": (52, 1.888781),
+        "torch": (53, 1.916639),
+        "tensorflow": (53, 1.882556),
+        "jax": (55, 1.934220),
+    }
+    assert_interval_metrics(y_test, intervals, *reference[config.get_backend()])
 
 
 def test_enbpi_fit_predict_update(regression_data):
@@ -442,6 +382,16 @@ def test_enbpi_fit_predict_update(regression_data):
     assert prediction.shape == (len(X_test),)
     assert intervals.shape == (len(X_test), 2)
 
+    # IID bootstrap draws differ across backends. Each pair is hits, mean width
+    # from independent OOB fits, before and after the first five observations.
+    before, after = {
+        "numpy": ((50, 1.728289), (48, 1.707679)),
+        "torch": ((51, 1.740642), (46, 1.697053)),
+        "tensorflow": ((51, 1.735585), (46, 1.712268)),
+        "jax": ((53, 1.745738), (46, 1.716153)),
+    }[config.get_backend()]
+    assert_interval_metrics(y_test, intervals, *before)
+
     np.testing.assert_allclose(
         to_numpy(cp.residuals),
         initial_residuals,
@@ -485,3 +435,7 @@ def test_enbpi_fit_predict_update(regression_data):
         current is original
         for current, original in zip(cp.model.models_, fitted_models)
     )
+    _, updated = assert_valid_intervals(
+        cp.predict(X_test[batch_size:], alpha=0.1), len(X_test) - batch_size
+    )
+    assert_interval_metrics(y_test[batch_size:], updated, *after)

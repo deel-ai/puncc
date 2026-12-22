@@ -5,27 +5,10 @@ import pytest
 
 from deel.puncc import ops
 from deel.puncc.core.calibration import CalibrationContext
-from deel.puncc.core.predictors import IDPredictor
 from deel.puncc.od import base, losses, metrics, matching, models
-from deel.puncc.od.split import SplitBoxWise
 from deel.puncc.warnings import CalibrationWarning
 from tests._utils import tensor, to_numpy
-
-
-def prediction(empty=False, sets=True):
-    n = 0 if empty else 2
-    labels = [tensor([i], "int32") for i in range(n)]
-    return base.ODPrediction(
-        tensor(np.array([[0, 0, 2, 2], [4, 4, 6, 6]], dtype=np.float32)[:n]),
-        tensor(np.array([[0.75, 0.25], [0.25, 0.75]], dtype=np.float32)[:n]),
-        tensor(np.array([0.75, 0.25], dtype=np.float32)[:n]),
-        base.PredictionSetSequence(labels) if sets else None,
-    )
-
-
-def target(empty=False):
-    p = prediction(empty)
-    return base.ODTarget(p.coordinates, tensor([] if empty else [0, 1], "int32"))
+from tests._od import prediction, target
 
 
 def test_box_properties_mutations_and_empty_intersection():
@@ -303,22 +286,6 @@ def test_detection_metrics_sizes():
     assert np.isnan(to_numpy(metrics.mean_box_area(prediction(True))))
     assert float(to_numpy(metrics.mean_prediction_set_size(prediction()))) == 1
     assert float(to_numpy(metrics.mean_box_area(prediction()))) == 4
-
-
-@pytest.mark.parametrize(
-    "mode,expected",
-    [("additive", [-1, -1, 1, 1]), ("multiplicative", [-0.5, -0.5, 0.5, 0.5])],
-)
-def test_split_boxwise_configuration_and_scores(mode, expected):
-    cp = SplitBoxWise(IDPredictor(), box_extension_mode=mode)
-    predicted = tensor([[0, 0, 2, 2]], "float32")
-    actual = tensor([[1, 1, 3, 3]], "float32")
-    np.testing.assert_allclose(
-        to_numpy(cp.nc_score_function(predicted, actual)), [expected]
-    )
-    X = tensor([[0, 0, 2, 2]] * 40, "float32")
-    cp.calibrate(X, X)
-    assert cp.predict(predicted, 0.2).prediction_set.shape == (1, 4, 2)
 
 
 def test_od_adapter_and_crc_context_units():

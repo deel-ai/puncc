@@ -10,7 +10,7 @@ def test_tensorflow_uniform_weighted_quantile_accepts_scalar():
     if find_spec("tensorflow") is None:
         pytest.skip("TensorFlow is not installed.")
 
-    repo_root = Path(__file__).resolve().parents[1]
+    repo_root = Path(__file__).resolve().parents[2]
     script = """
 from deel.puncc.backend import ops
 from deel.puncc.config import set_backend

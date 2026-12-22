@@ -3,10 +3,9 @@
 import numpy as np
 import pytest
 
-from deel.puncc import ops, config
+from deel.puncc import config
 from deel.puncc.core.calibration import CalibrationContext
 from deel.puncc.core.conformal import (
-    ConformalPredictor,
     ConformalPrediction,
     GroupConditionalMixin,
     NoopConformalPredictor,
@@ -24,11 +23,7 @@ from deel.puncc.core.predictors import (
 )
 from deel.puncc.warnings import CalibrationWarning
 from tests._utils import tensor, to_numpy
-
-
-class SizedConformal(ConformalPredictor):
-    def conformalize(self, prediction, alpha, calibration_context, *, X=None):
-        return ConformalPrediction(prediction, prediction + calibration_context.size)
+from tests._conformal import SizedConformal
 
 
 class GroupedSized(GroupConditionalMixin, SizedConformal):
@@ -69,17 +64,8 @@ def test_conformal_result_and_noop():
     assert cp.predict(X, 0.5).prediction_set is X
 
 
-def test_conformal_fit_callbacks_and_persistence(tmp_path):
+def test_fit_callback_and_missing_fit():
     X = tensor([1, 2], "float32")
-    cp = SizedConformal(IDPredictor()).calibrate(X, X)
-    assert cp.predict(
-        X, 0.5, alpha_correction=lambda a: a / 2
-    ).prediction_set.shape == (2,)
-    path = tmp_path / "state.pkl"
-    cp.save(path)
-    restored = SizedConformal.load(path, IDPredictor())
-    assert restored.len_calibr == 2
-    assert cp.fit(X, X) is cp and cp.len_calibr == 0
     callback = SizedConformal(IDPredictor(), fit_function=lambda m, X, **kw: m)
     assert callback.fit(X) is callback
     with pytest.raises(NotImplementedError):

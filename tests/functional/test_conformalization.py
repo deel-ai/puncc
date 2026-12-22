@@ -61,7 +61,7 @@ def regression_data():
 
 
 def test_fit_calibrate_predict(regression_data):
-    X_fit, y_fit, X_calib, y_calib, X_test, _ = regression_data
+    X_fit, y_fit, X_calib, y_calib, X_test, y_test = regression_data
 
     predictor = SplitConformalRegression(
         model=MeanPredictor(),
@@ -97,6 +97,10 @@ def test_fit_calibrate_predict(regression_data):
     assert interval.shape == (len(X_test), 2)
     assert np.all(interval[:, 0] <= to_numpy(result.prediction))
     assert np.all(to_numpy(result.prediction) <= interval[:, 1])
+    # Rank 11 of residuals 4.5,...,15.5 gives radius 14.5. This ordered
+    # extrapolation example has all targets beyond the upper bound of 18.
+    np.testing.assert_array_equal(interval[:, 1] - interval[:, 0], 29)
+    assert np.all(to_numpy(y_test) > interval[:, 1])
 
 
 def test_calibrate_pretrained_model(regression_data):

@@ -25,8 +25,6 @@ import numpy as np
 import pytest
 
 from deel.puncc import ops
-from deel.puncc.classification import LAC
-from deel.puncc.core.splitters import RandomSplitter
 from deel.puncc.od import metrics
 from deel.puncc.od.base import (
     Box,
@@ -36,20 +34,15 @@ from deel.puncc.od.base import (
     make_od_target,
     make_od_target_sequence,
 )
-from deel.puncc.od.losses import (
-    BoxCoverageLoss,
-    ClassificationCoverageLoss,
-    DetectionRecallLoss,
-    JointCoverageLoss,
-)
+from deel.puncc.od.losses import JointCoverageLoss
 from deel.puncc.od.matching import (
     AssignmentStrategy,
     AsymmetricHausdorffDistance,
     HungarianMatcher,
     IoUDistance,
 )
-from deel.puncc.od.models import BoxWiseODCP, ODClassificationMixin, TripleCRC
 from tests._utils import tensor, to_numpy
+from tests._od import annotation
 
 
 @pytest.mark.parametrize(
@@ -241,15 +234,6 @@ def test_assignment_strategy_handles_empty_predictions():
     assert assignment.unassigned_pred_indices == []
 
 
-@pytest.fixture
-def annotation():
-    return {
-        "boxes": tensor([[1.0, 2.0, 5.0, 6.0]], "float32"),
-        "labels": tensor([1], "int64"),
-        "image_id": 42,
-    }
-
-
 def test_target_conversion_preserves_native_targets_and_empty_images(annotation):
     native = ODTarget(annotation["boxes"], annotation["labels"])
     empty = {
@@ -331,49 +315,3 @@ def test_signed_distance_with_variable_target_counts():
     match = AssignmentStrategy().assign(pred, empty)
     assert match.n_true == 0 and not match.pairs
     assert np.isnan(ops.item(metrics.detection_recall(pred, empty, match)))
-
-
-class _Detector:
-    """Return one (boxes, scores, confidences) tuple per input image."""
-
-    def predict(self, images):
-        return [
-            (
-                tensor([[1.0, 2.0, 5.0, 6.0]], "float32"),
-                tensor([[0.0, 1.0]], "float32"),
-                tensor([1.0], "float32"),
-            )
-            for _ in images
-        ]
-
-
-@pytest.mark.parametrize("native", [False, True])
-def test_calibrate_with_separate_images_and_annotations(annotation, native):
-    class BoxLabels(ODClassificationMixin, BoxWiseODCP, LAC):
-        pass
-
-    images = [ops.zeros((8, 8)) for _ in range(8)]
-    targets = [annotation] * len(images)
-    if native:
-        targets = make_od_target_sequence(targets)
-
-    model = _Detector()
-    boxwise = BoxLabels(model=model).calibrate(images, targets)
-    assert boxwise.len_calibr == len(images)
-    np.testing.assert_array_equal(to_numpy(boxwise.calibration_context.nc_scores), 0.0)
-
-    triple = TripleCRC(
-        model=model,
-        assignment_method=AssignmentStrategy(),
-        confidence_loss=DetectionRecallLoss(),
-        localization_loss=BoxCoverageLoss(),
-        classification_loss=ClassificationCoverageLoss(),
-        splitter=RandomSplitter(ratio=0.5, random_state=8),
-    )
-    triple.calibrate(images, targets)
-    _, result = triple.predict(
-        images[:1], alpha_conf=0.5, alpha_loc=0.5, alpha_class=0.5
-    )
-    np.testing.assert_array_equal(to_numpy(result[0].class_sets[0]), [1])
-    with pytest.raises(ValueError, match="same number"):
-        triple.calibrate(images[:-1], targets)

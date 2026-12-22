@@ -26,7 +26,6 @@ import os
 import numpy as np
 import pytest
 
-from deel.puncc.backend.keras import ops
 from deel.puncc.core.cross_conformal import CVPlusRegressor
 from deel.puncc.regression.split import SplitConformalRegression
 from tests._utils import to_numpy
@@ -61,11 +60,25 @@ def make_keras_model(keras):
     return keras.Sequential(
         [
             keras.layers.Input(shape=(2,)),
-            keras.layers.Dense(8, activation="tanh"),
-            keras.layers.Dense(1),
+            keras.layers.Dense(
+                8,
+                activation="tanh",
+                kernel_initializer=keras.initializers.GlorotUniform(seed=42),
+            ),
+            keras.layers.Dense(
+                1, kernel_initializer=keras.initializers.GlorotUniform(seed=43)
+            ),
             keras.layers.Reshape(()),
         ]
     )
+
+
+def check_metrics(intervals, y_test, expected_width):
+    # Independent Keras fits, taking the fifth and seventeenth tail ranks
+    # for split and CV+ respectively. Allow float32 training/reduction drift.
+    lower, upper = intervals.T
+    assert np.count_nonzero((lower <= y_test) & (y_test <= upper)) == 9
+    assert np.mean(upper - lower) == pytest.approx(expected_width, abs=1e-4)
 
 
 def test_tensorflow_split_conformal_regression(keras_tf, regression_data):
@@ -84,6 +97,7 @@ def test_tensorflow_split_conformal_regression(keras_tf, regression_data):
         X_fit,
         y_fit,
         epochs=3,
+        shuffle=False,
         batch_size=16,
         verbose=0,
     )
@@ -109,6 +123,7 @@ def test_tensorflow_split_conformal_regression(keras_tf, regression_data):
     assert intervals.shape == (len(X_test), 2)
     assert np.all(np.isfinite(intervals))
     assert np.all(intervals[:, 0] <= intervals[:, 1])
+    check_metrics(intervals, y[84:], 5.152458)
 
     # Constant-width split conformal intervals are centered on
     # the base model prediction.
@@ -134,6 +149,7 @@ def test_tensorflow_cvplus_clones_keras_models(keras_tf, regression_data):
             X_fit,
             y_fit,
             epochs=2,
+            shuffle=False,
             batch_size=16,
             verbose=0,
         )
@@ -168,3 +184,4 @@ def test_tensorflow_cvplus_clones_keras_models(keras_tf, regression_data):
     assert np.all(np.isfinite(prediction))
     assert np.all(np.isfinite(intervals))
     assert np.all(intervals[:, 0] <= intervals[:, 1])
+    check_metrics(intervals, y[84:], 5.183223)

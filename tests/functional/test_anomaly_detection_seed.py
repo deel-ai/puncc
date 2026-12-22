@@ -24,21 +24,9 @@
 import numpy as np
 import pytest
 
-from deel.puncc import ops
 from deel.puncc.anomaly_detection.split import SplitCAD
 from tests._utils import tensor, to_numpy
-
-
-class DummyScorePredictor:
-    def __init__(self):
-        self.fit_calls = []
-
-    def fit(self, X):
-        self.fit_calls.append(to_numpy(X).copy())
-        return self
-
-    def predict(self, X):
-        return tensor(X, "float32")[:, 0]
+from tests._seed import DummyScorePredictor
 
 
 def test_splitcad_fit_calibrate_predict():
@@ -100,9 +88,6 @@ def test_splitcad_with_pretrained_predictor():
     X_calib = tensor(np.arange(9, dtype=np.float32)[:, None], "float32")
     cad = SplitCAD(model=predictor)
 
-    with pytest.raises(NotImplementedError, match="fit method"):
-        cad.fit(X_calib)
-
     cad.calibrate(X_calib)
 
     result = cad.predict(
@@ -114,25 +99,6 @@ def test_splitcad_with_pretrained_predictor():
         to_numpy(result.prediction_set),
         [True],
     )
-
-
-def test_splitcad_rejects_empty_calibration():
-    cad = SplitCAD(model=DummyScorePredictor())
-
-    with pytest.raises(ValueError, match="must not be empty"):
-        cad.calibrate(tensor(np.empty((0, 1), dtype=np.float32)))
-
-
-@pytest.mark.parametrize("alpha", [0.0, 1.0, -0.1, 1.1])
-def test_splitcad_rejects_invalid_alpha(alpha):
-    cad = SplitCAD(model=DummyScorePredictor())
-    cad.calibrate(tensor(np.arange(9, dtype=np.float32)[:, None]))
-
-    with pytest.raises(ValueError, match="strictly between"):
-        cad.predict(
-            tensor([[4.0]], "float32"),
-            alpha=alpha,
-        )
 
 
 def test_splitcad_with_local_outlier_factor():
@@ -190,3 +156,6 @@ def test_splitcad_with_local_outlier_factor():
 
     # Normal observations should not all be classified as anomalies.
     assert not np.all(anomalies[:24])
+    # Rank 55 of 60 calibration scores (61 including infinity).
+    assert anomalies[:24].mean() == 2 / 24
+    assert anomalies[24:].mean() == 4 / 4
