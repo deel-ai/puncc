@@ -312,7 +312,7 @@ class EnbPIRegressor:
         Note:
             Each observation must be supplied exactly once and in time order.
             Callers control feedback batch size by choosing when to update.
-            The most recent window_size_ observations are retained, even when
+            The most recent ``window_size_`` observations are retained, even when
             an incoming batch is larger than the window. Predictions are not
             recomputed and bootstrap models are not fitted again.
         """

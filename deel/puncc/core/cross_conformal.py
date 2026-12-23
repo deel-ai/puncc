@@ -90,8 +90,8 @@ class CrossConformalPredictor(ABC):
     ) -> Never:
         """
         Raises:
-            RuntimeError: the calibration step is not required for cross-conformal predictors,
-            only the `fit` method should be used to train and calibrate the model.
+            RuntimeError: Cross-conformal predictors train and calibrate during ``fit``.
+                Do not call ``calibrate`` separately.
         """
         raise RuntimeError(
             "Cross-conformal predictors do not require a separate calibration step."

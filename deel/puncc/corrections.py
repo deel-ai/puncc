@@ -35,10 +35,10 @@ def bonferroni(nvars: int = 1) -> AlphaCorrection:
     Bonferroni correction for multiple comparisons.
 
     Args:
-        nvars (int, optional): Number of output features.. Defaults to 1.
+        nvars: Number of output features. Defaults to 1.
 
     Returns:
-        AlphaCorrection: Bonferroni correction function
+        Bonferroni correction function
     """
     if nvars < 1:
         raise ValueError("nvars must be a positive integer.")
@@ -65,10 +65,10 @@ def weighted_bonferroni(weights: TensorLike) -> AlphaCorrection:
     Weighted Bonferroni correction for multiple comparisons.
 
     Args:
-        weights (TensorLike): weights associated to each output feature.
+        weights: weights associated to each output feature.
 
     Returns:
-        AlphaCorrection: Weighted Bonferroni correction function
+        Weighted Bonferroni correction function
     """
 
     def _weighted_bonferroni(alpha: float | TensorLike) -> float | TensorLike:
@@ -93,10 +93,10 @@ def sidak(nvars: int = 1) -> AlphaCorrection:
     Apply the Šidák correction for multiple testing.
 
     Args:
-        nvars (int, optional): Number of output features.. Defaults to 1.
+        nvars: Number of output features. Defaults to 1.
 
     Returns:
-        AlphaCorrection: Correction function implementing the Sidak correction.
+        Correction function implementing the Sidak correction.
     """
     if nvars < 1:
         raise ValueError("nvars must be a positive integer.")

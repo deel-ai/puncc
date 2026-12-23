@@ -45,9 +45,9 @@ class BootstrapSample:
     Indices associated with one bootstrap sample.
 
     Attributes:
-        train_indices (IndexTensor): One-dimensional integer tensor of sampled
+        train_indices: One-dimensional integer tensor of sampled
             indices. Repetitions and sampling order are preserved.
-        oob_indices (IndexTensor): Sorted, unique indices absent from the
+        oob_indices: Sorted, unique indices absent from the
             training sample. May be empty.
 
     Note:

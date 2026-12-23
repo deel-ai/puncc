@@ -18,16 +18,40 @@ the api, please create an [issue first](https://github.com/deel-ai/puncc/issues/
 Welcome to the team !
 
 
+## Documentation
+
+From the repository root in an activated Python 3.11+ environment:
+
+```bash
+python -m pip install -e ".[docs,numpy,sklearn]"
+make doc        # strict Sphinx build; open docs/build/html/index.html
+make doc-check  # also run doctests and notebook checks
+```
+
+Edit the sources in `docs/`. Use MyST Markdown for guides, `testcode` and
+`testoutput` for runnable examples, and reStructuredText for the API and
+theory. Use Sphinx roles for classes, methods and labeled equations. Add
+scientific references to `docs/source/refs.bib` and cite their BibTeX keys.
+
+Add each notebook once to `docs/tutorials.md`. Save relevant results, clear
+error outputs and use ordinary Python cells. MyST-NB renders saved outputs.
+`docs/check_notebooks.py` checks notebook structure and PUNCC imports, then
+runs the `OFFLINE` examples in separate NumPy kernels without rewriting files.
+Run other tutorials separately with the documented dependencies and datasets.
+
+Pull requests produce a downloadable `documentation` artifact. Manual workflow
+runs also check external inventories and links. To repeat that network step:
+
+```bash
+PUNCC_INTERSPHINX=1 KERAS_BACKEND=numpy python -m sphinx -b linkcheck -n -W --keep-going docs docs/build/linkcheck
+```
+
+Successful pushes to `main` publish the checked artifact to `gh-pages/docs`.
+
 ## Tests
 
-To run test `make test`
-This command activate your virtual environment and launch the `tox` command.
-
-
-`tox` on the otherhand will do the following:
-- run pytest on the tests folder with python 3.8+
-- run pylint on *puncc* main files
-> Note: It is possible that pylint throw false-positive errors. If the linting test failed please check first pylint output to point out the reasons.
+Run `make test` for NumPy or `make test BACKEND=torch` for a specific installed
+backend. `make test-all` runs the backend environments through tox.
 
 Please, make sure you run all the tests at least once before opening a pull request.
 
@@ -40,7 +64,7 @@ Basically, it will check that your code follows a certain number of convention. 
 
 After getting some feedback, push to your fork and submit a pull request. We
 may suggest some changes, improvements or alternatives, but for small changes
-your pull request should be accepted quickly (see [Governance policy](https://github.com/deel-ai/puncc/blob/master/GOVERNANCE.md)).
+your pull request should be accepted quickly (see [Governance policy](GOVERNANCE.md)).
 
 Something that will increase the chance that your pull request is accepted:
 

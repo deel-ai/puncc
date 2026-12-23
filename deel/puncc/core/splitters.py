@@ -138,7 +138,7 @@ class BaseSplitter(ABC):
         ((X_fit, y_fit), (X_calib, y_calib))
 
     Args:
-        random_state (int | None, optional): Optional seed controlling random operations.
+        random_state: Optional seed controlling random operations.
             Defaults to None.
     """
 
@@ -324,10 +324,10 @@ class IdSplitter(FitCalSplitter):
     training and calibration subsets.
 
     Args:
-        X_fit (TensorLike): Training features.
-        y_fit (TensorLike): Training labels.
-        X_calib (TensorLike): Calibration features.
-        y_calib (TensorLike): Calibration labels.
+        X_fit: Training features.
+        y_fit: Training labels.
+        X_calib: Calibration features.
+        y_calib: Calibration labels.
     """
 
     def __init__(
@@ -398,7 +398,7 @@ class RandomSplitter(FitCalSplitter):
                 Sample-aligned datasets to split.
 
         Returns:
-            Split: A single-element list containing
+            A single-element list containing
                 (X_train, y_train, X_calib, y_calib).
         """
         n_samples = _sample_count(datasets)

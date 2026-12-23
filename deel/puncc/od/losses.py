@@ -53,11 +53,8 @@ class ODLoss(ABC):
     """
     Base class for object-detection losses.
 
-    An OD loss can operate at two granularities:
-    - image-wise:
-        one scalar loss is returned for each image;
-    - box-wise:
-        one scalar loss is returned for each statistical box unit.
+    An image-wise loss returns one value per image. A box-wise loss returns
+    one value per box.
 
     Args:
         boxwise:

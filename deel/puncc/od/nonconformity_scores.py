@@ -47,7 +47,8 @@ def boxwise_difference() -> NCScoreFunction:
     Return a coordinate-wise bounding-box nonconformity score function.
 
     Boxes follow the ``(xmin, ymin, xmax, ymax)`` convention.
-    Signed coordinate residuals are defined as
+    Signed coordinate residuals are defined as::
+
         [
             pred_xmin - true_xmin,
             pred_ymin - true_ymin,

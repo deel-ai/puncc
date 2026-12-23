@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="242" viewBox="0 0 840 242" role="img" aria-labelledby="title desc">
+  <title id="title">Split conformal regression</title>
+  <desc id="desc">We fit a line, measure the errors on a separate calibration set, then use a quantile of those errors as the half-width of a prediction interval.</desc>
+  <defs>
+    <path id="axes" d="M-85 67 V155 H85" stroke="#94aab1" fill="none"/>
+    <path id="line" d="M-78 133 L78 85" stroke="#19384b" stroke-width="3"/>
+    <path id="arrow" d="M-21 0 H21 M12 -8 L21 0 L12 8" stroke="#19384b" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="3"/>
+  </defs>
+  <g font-family="DejaVu Sans, sans-serif" font-size="17" fill="#19384b" text-anchor="middle">
+    <g transform="translate(119 0)">
+      <rect x="-119" y="4" width="238" height="232" fill="#fbf6ee" rx="13"/>
+      <text y="42" font-size="23" font-weight="bold">fit</text>
+      <use href="#axes"/>
+      <g fill="#be6a35">
+        <circle cx="-69" cy="141" r="5"/><circle cx="-62" cy="119" r="5"/>
+        <circle cx="-43" cy="127" r="5"/><circle cx="-24" cy="98" r="5"/>
+        <circle cx="-4" cy="116" r="5"/><circle cx="11" cy="89" r="5"/>
+        <circle cx="27" cy="109" r="5"/><circle cx="46" cy="81" r="5"/>
+        <circle cx="69" cy="101" r="5"/>
+      </g>
+      <use href="#line"/>
+      <text y="190">Train the model on</text><text y="213">the fit subset</text>
+    </g>
+    <use href="#arrow" x="269" y="113"/>
+    <g transform="translate(420 0)">
+      <rect x="-119" y="4" width="238" height="232" fill="#eff3f8" rx="13"/>
+      <text y="42" font-size="23" font-weight="bold">calibrate</text>
+      <use href="#axes"/><use href="#line"/>
+      <path d="M-66 129 V111 M-39 121 V144 M-13 113 V103 M11 106 V130 M35 98 V79 M67 88 V114" stroke="#bb482c" stroke-width="2.5" stroke-dasharray="4 2"/>
+      <g fill="#bb482c">
+        <circle cx="-66" cy="111" r="5"/><circle cx="-39" cy="144" r="5"/>
+        <circle cx="-13" cy="103" r="5"/><circle cx="11" cy="130" r="5"/>
+        <circle cx="35" cy="79" r="5"/><circle cx="67" cy="114" r="5"/>
+      </g>
+      <text y="190">Measure errors on</text><text y="213">the calibration subset</text>
+    </g>
+    <use href="#arrow" x="570" y="113"/>
+    <g transform="translate(721 0)">
+      <rect x="-119" y="4" width="238" height="232" fill="#eef8f5" rx="13"/>
+      <text y="42" font-size="23" font-weight="bold">predict</text>
+      <use href="#axes"/>
+      <path d="M-78 112 L78 64 V106 L-78 154Z" fill="#a4ded0"/>
+      <use href="#line"/>
+      <path d="M28 79 V121 M20 79 H36 M20 121 H36" stroke="#096e67" stroke-width="4"/>
+      <circle cx="28" cy="100" r="6" stroke="white" stroke-width="2"/>
+      <text y="190">Build an interval for</text><text y="213">a new observation</text>
+    </g>
+  </g>
+</svg>
