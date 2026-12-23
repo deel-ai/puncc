@@ -36,91 +36,28 @@ logger = logging.getLogger(__name__)
 
 
 class SplitCAD(SplitConformalPredictor):
-    # TODO : update docstring
     """
-    Split conformal anomaly detection method based on Laxhammar's algorithm.
-    The anomaly detection is based on the calibrated threshold (through
-    conformal prediction) of underlying anomaly detection (model's) scores.
-    For more details, we refer the user to the :ref:`theory overview
-    page <theory_overview>`.
+    Calibrate an anomaly score on nominal observations.
 
-    :param BasePredictor predictor: a predictor implementing fit and predict.
-    :param bool train: if False, prediction model(s) will not be (re)trained.
-        Defaults to True.
-    :param float random_state: random seed used when the user does not
-        provide a custom fit/calibration split in `fit` method.
+    An observation is flagged if its score exceeds the calibrated threshold.
+    See :ref:`conformal anomaly detection <theory cad>`.
+
+    Args:
+        model: Callable or estimator returning one score per observation.
+            Higher scores must indicate more anomalous observations.
+        fit_function: Optional function for fitting the underlying model.
 
     Example::
 
-        import numpy as np
-        from sklearn.ensemble import IsolationForest
         from sklearn.datasets import make_moons
-        import matplotlib.pyplot as plt
-
+        from sklearn.ensemble import IsolationForest
         from deel.puncc.anomaly_detection import SplitCAD
-        from deel.puncc.api.prediction import BasePredictor
 
-        # We generate the two moons dataset
-        dataset = 4 * make_moons(n_samples=1000, noise=0.05, random_state=0)[
-            0
-        ] - np.array([0.5, 0.25])
-
-        # We generate uniformly new (test) data points
-        rng = np.random.RandomState(42)
-        z_test = rng.uniform(low=-6, high=6, size=(150, 2))
-
-
-        # The nonconformity scores are defined as the IF scores (anomaly score).
-        # By default, score_samples return the opposite of IF scores.
-        # We need to redefine the predict to output the nonconformity scores.
-        class ADPredictor(BasePredictor):
-            def predict(self, X):
-                return -self.model.score_samples(X)
-
-        # Instantiate the Isolation Forest (IF) anomaly detection model
-        # and wrap it in a predictor
-        if_predictor = ADPredictor(IsolationForest(random_state=42))
-
-        # Instantiate CAD on top of IF predictor
-        if_cad = SplitCAD(if_predictor, train=True, random_state=0)
-
-        # Fit the IF on the proper fitting dataset and
-        # calibrate it using calibration dataset.
-        # The two datasets are sampled randomly with a ration of 7:3,
-        # respectively.
-        if_cad.fit(z=dataset, fit_ratio=0.7)
-
-        # We set the maximum false detection rate to 1%
-        alpha = 0.01
-
-        # The method `predict` is called on the new data points
-        # to test which are anomalous and which are not
-        results = if_cad.predict(z_test, alpha=alpha)
-
-        anomalies = z_test[results]
-        not_anomalies = z_test[np.invert(results)]
-
-        # Plot results
-        plt.scatter(dataset[:, 0], dataset[:, 1], s=10, label="Inliers")
-        plt.scatter(
-            anomalies[:, 0],
-            anomalies[:, 1],
-            marker="x",
-            color="red",
-            s=40,
-            label="Anomalies",
-        )
-        plt.scatter(
-            not_anomalies[:, 0],
-            not_anomalies[:, 1],
-            marker="x",
-            color="blue",
-            s=40,
-            label="Normal",
-        )
-        plt.xticks(())
-        plt.yticks(())
-        plt.legend()
+        X, _ = make_moons(n_samples=500, noise=0.05, random_state=0)
+        forest = IsolationForest(random_state=42).fit(X[:250])
+        detector = SplitCAD(lambda x: -forest.score_samples(x))
+        detector.calibrate(X[250:400])
+        flags = detector.predict(X[400:], alpha=0.05).prediction_set
     """
 
     def _is_anomaly(
@@ -146,6 +83,15 @@ class SplitCAD(SplitConformalPredictor):
     def calibrate(
         self, X_calib: Iterable[Any], y_calib: Iterable[Any] | None = None
     ) -> Self:
+        """Store anomaly scores for a sample of nominal observations.
+
+        Args:
+            X_calib: Nominal calibration inputs.
+            y_calib: Optional labels, unused for score computation.
+
+        Returns:
+            The calibrated detector.
+        """
         _check_calibration_samples(X_calib, y_calib, require_y=False)
         self.reset_calibration()
         self.calibration_context.update(X_calib=X_calib, y_pred=self.model(X_calib))

@@ -48,10 +48,10 @@ class SplitConformalRegression(PresetSplitConformalPredictor):
         model: Predictive model returning point predictions with shape (n_samples,).
         fit_function: Optional custom function used to train the model. Defaults to None.
 
-    Returns:
-        The predict() method returns a ConformalPrediction containing:
-            - The point predictions, with shape (n_samples,).
-            - The prediction intervals, with shape (n_samples, 2), ordered as (lower_bound, upper_bound).
+    Notes:
+        ``predict`` returns a :class:`~deel.puncc.core.conformal.ConformalPrediction`
+        containing point predictions of shape ``(n_samples,)`` and intervals of
+        shape ``(n_samples, 2)`` ordered as ``(lower_bound, upper_bound)``.
 
     Example::
 
@@ -64,7 +64,7 @@ class SplitConformalRegression(PresetSplitConformalPredictor):
         from deel.puncc.regression.split import SplitConformalRegression
         from deel.puncc.metrics import (
             regression_mean_coverage,
-            regression_mean_width,
+            regression_sharpness,
         )
 
         # Generate a random regression problem
@@ -109,7 +109,7 @@ class SplitConformalRegression(PresetSplitConformalPredictor):
         coverage = regression_mean_coverage(
             y_test, y_pred_lower, y_pred_upper
         )
-        width = regression_mean_width(
+        width = regression_sharpness(
             y_pred_lower, y_pred_upper
         )
 

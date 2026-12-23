@@ -22,7 +22,7 @@ uv.lock
 # Documentation build
 .tox
 docs/build
-docs/source/modules.rst
+docs/.ipynb_checkpoints/
 
 # Working drafts
 dirty_nbs/

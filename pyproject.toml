@@ -48,6 +48,17 @@ interactive = [
   "ipykernel",
 ]
 
+docs = [
+  "sphinx>=8.2,<9",
+  "myst-nb>=1.2,<2",
+  "nbclient>=0.10,<1",
+  "nbformat>=5.10,<6",
+  "ipykernel>=6",
+  "sphinx-rtd-theme>=3,<4",
+  "sphinx-design>=0.6,<1",
+  "sphinxcontrib-bibtex>=2.6,<3",
+]
+
 dev = [
   "black",
   "flake8",
@@ -56,9 +67,6 @@ dev = [
   "pylint",
   "pytest",
   "pytest-cov",
-  "sphinx",
-  "sphinx-autodoc-typehints",
-  "sphinx-rtd-theme",
   "tox",
 ]
 

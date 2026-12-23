@@ -47,7 +47,7 @@ def classification_mean_coverage(
 
 
     Args:
-        y_true (TensorLike): Observed label
+        y_true: Observed label
         set_pred (Iterable[Iterable]): label prediction set
 
     Returns:
@@ -69,7 +69,7 @@ def classification_mean_size(set_pred: Sequence[TensorLike]) -> float:
     Compute average size of the prediction sets.
 
     Args:
-        set_pred (Iterable[TensorLike]): label prediction set
+        set_pred: label prediction set
 
     Returns:
         float: Average size of the prediction sets
@@ -95,9 +95,9 @@ def regression_mean_coverage(
     :math:`1/N \\sum_{i=1}^{N} cov(X_i)`.
 
     Args:
-        y_true (TensorLike): label true values.
-        y_pred_lower (TensorLike): lower bounds of the prediction intervals.
-        y_pred_upper (TensorLike): upper bounds of the prediction intervals.
+        y_true: label true values.
+        y_pred_lower: lower bounds of the prediction intervals.
+        y_pred_upper: upper bounds of the prediction intervals.
 
     Returns:
         float: average coverage, indicating the proportion of instances that are
@@ -121,9 +121,9 @@ def regression_ace(
     Compute the Average Coverage Error (ACE).
 
     Args:
-        y_true (TensorLike): label true values.
-        y_pred_lower (TensorLike): lower bounds of the prediction intervals.
-        y_pred_upper (TensorLike): lower bounds of the prediction intervals.
+        y_true: label true values.
+        y_pred_lower: lower bounds of the prediction intervals.
+        y_pred_upper: upper bounds of the prediction intervals.
         alpha (float): significance level (max miscoverage target).
 
     .. NOTE::
@@ -148,8 +148,8 @@ def regression_sharpness(y_pred_lower: TensorLike, y_pred_upper: TensorLike) -> 
     Compute the average absolute width of the prediction intervals.
 
     Args:
-        y_pred_lower (TensorLike): lower bounds of the prediction intervals.
-        y_pred_upper (TensorLike): upper bounds of the prediction intervals.
+        y_pred_lower: lower bounds of the prediction intervals.
+        y_pred_upper: upper bounds of the prediction intervals.
 
     Returns:
         float: average absolute width of the prediction intervals.
@@ -170,8 +170,8 @@ def object_detection_mean_coverage(
     the predicted outer bounding box.
 
     Args:
-        y_pred_outer (TensorLike): array of predicted outer bounding boxes with shape (n, 4).
-        y_true (TensorLike): array of true bounding boxes with shape (n, 4).
+        y_pred_outer: array of predicted outer bounding boxes with shape (n, 4).
+        y_true: array of true bounding boxes with shape (n, 4).
 
     Returns:
         float: average coverage, indicating the proportion of objects that are
@@ -193,7 +193,7 @@ def object_detection_mean_area(y_pred: TensorLike) -> float:
     Calculate the mean area of object bounding predictions.
 
     Args:
-        y_pred (TensorLike): array of predicted bounding boxes with shape (n, 4).
+        y_pred: array of predicted bounding boxes with shape (n, 4).
 
     Returns:
         float: average area of the bounding boxes
@@ -210,17 +210,14 @@ def iou(bboxes1: TensorLike, bboxes2: TensorLike) -> TensorLike:
     intersection and the area of union between two bounding boxes.
 
     Args:
-        bboxes1 (TensorLike): array of shape (N, 4) representing the
-        coordinates of N bounding boxes in the format
-        [x_min, y_min, x_max, y_max].
+        bboxes1: Array of shape ``(N, 4)`` with coordinates
+            ``[x_min, y_min, x_max, y_max]``.
 
-        bboxes2 (TensorLike): array of shape (N, 4) representing the
-        coordinates of N bounding boxes in the format
-        [x_min, y_min, x_max, y_max].
+        bboxes2: Array of shape ``(N, 4)`` with coordinates
+            ``[x_min, y_min, x_max, y_max]``.
 
     Returns:
-        TensorLike: Array of shape (N, ) representing the IoU
-        between each pair of bounding boxes.
+        Array of shape ``(N,)`` with the IoU for each pair of boxes.
     """
     bboxes1 = ops.cast(bboxes1, "float32")
     bboxes2 = ops.cast(bboxes2, "float32")

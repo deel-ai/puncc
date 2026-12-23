@@ -278,7 +278,7 @@ class _ODConformalPredictor(ConformalPredictor, ABC):
         Build an ODPredictionSequence with the prediction sets added to the relevant attribute.
 
         Args:
-            prediction (ODPredictionSequence): The original object detection predictions.
+            prediction: The original object detection predictions.
             prediction_set (Sequence[Any]): The corresponding prediction sets to be added to the predictions.
 
         Returns:
@@ -355,8 +355,8 @@ class BoxWiseODCP(_ODConformalPredictor):
         targets according to the assignments.
 
         Args:
-            calibration_context (CalibrationContext): The original calibration context containing image-level
-            predictions, targets, and assignments.
+            calibration_context: The original calibration context containing
+                image-level predictions, targets, and assignments.
 
         Raises:
             ValueError: If the calibration context does not contain assignments.
@@ -406,7 +406,7 @@ class BoxWiseODCP(_ODConformalPredictor):
         Project the box-wise predictions to the relevant attribute for conformal prediction.
 
         Args:
-            prediction (ODPredictionSequence): The original object detection predictions.
+            prediction: The original object detection predictions.
 
         Returns:
             TensorLike: The relevant attribute of the box-wise predictions for conformal
@@ -435,7 +435,7 @@ class BoxWiseODCP(_ODConformalPredictor):
 
         Args:
             X (Iterable[Any]): The original image features.
-            prediction (ODPredictionSequence): The original object detection predictions.
+            prediction: The original object detection predictions.
 
         Returns:
             IndexableUserList: A list of image features repeated for each predicted
@@ -487,7 +487,7 @@ class BoxWiseODCP(_ODConformalPredictor):
 
         Args:
             prediction_set (Any): The box-wise prediction sets obtained from the conformalization process.
-            prediction (ODPredictionSequence): The original object detection predictions.
+            prediction: The original object detection predictions.
 
         Returns:
             IndexableUserList: A list of image-wise prediction sets, where each element
@@ -917,11 +917,11 @@ class TripleConformalPredictor:
         Conformalize the given object detection predictions using the calibrated TripleConformalPredictor.
 
         Args:
-            prediction (ODPredictionSequence): The object detection predictions to be conformalized.
+            prediction: The object detection predictions to be conformalized.
             alpha_conf: Risk level for confidence filtering, if enabled.
             alpha_loc: Risk level for localization, if enabled.
             alpha_class: Risk level for classification, if enabled.
-            X (Iterable[Any] | None, optional): The input features corresponding to the predictions.
+            X: The input features corresponding to the predictions.
                 Defaults to None.
 
         Raises:

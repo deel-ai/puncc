@@ -54,7 +54,7 @@ repos:
     hooks:
       - id: insert-license
         name: insert MIT license
-        exclude: ^(docs/source)
+        exclude: ^docs/
         files: \.py$
         args:
           - --license-filepath

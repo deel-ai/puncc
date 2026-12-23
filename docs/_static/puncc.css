@@ -1,0 +1,83 @@
+/* Keep the Read the Docs layout and fonts, with a little more room for figures. */
+:root {
+    --puncc-ink: #20394c;
+    --puncc-teal: #116861;
+    --sd-color-primary: var(--puncc-teal);
+    --sd-color-primary-highlight: #0c504b;
+}
+
+.wy-nav-side { background: #223644; }
+.wy-side-nav-search input[type="text"] { border-color: var(--puncc-teal); }
+.wy-menu-vertical p.caption { color: #ffcd91; }
+.wy-menu-vertical a { color: #f0f5f4; }
+.wy-menu-vertical a:hover { background: #344f5e; }
+.wy-nav-top { background: var(--puncc-teal); }
+.wy-nav-content-wrap { background: #f4f3ef; }
+.wy-nav-content { max-width: 930px; background: white; }
+
+/* Leave room for long predictor names and indent their methods. */
+.wy-menu-vertical li.toctree-l3.current li.toctree-l4 > a {
+    padding: .4rem .5rem .4rem 3.25rem;
+    font-size: .85rem;
+    background: #eaf0f2;
+}
+.wy-menu-vertical li.toctree-l4.current li.toctree-l5 > a {
+    padding: .35rem .5rem .35rem 4.25rem;
+    font-size: .85rem;
+}
+.wy-menu-vertical li.toctree-l3.current li.toctree-l4 a button.toctree-expand {
+    color: var(--puncc-teal);
+}
+.wy-menu-vertical li.toctree-l3.current li.toctree-l4 a code {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+}
+.wy-menu-vertical code .pre { white-space: normal; overflow-wrap: anywhere; }
+.wy-menu-vertical li.toctree-l3.current li.toctree-l4 a:is(:hover, :focus, .current) {
+    background: #c9e8e1;
+    color: var(--puncc-ink);
+}
+
+.rst-content :is(h1, h2, h3, h4) { color: var(--puncc-ink); }
+.rst-content h2 { margin-top: 1.4em; }
+.rst-content a.reference:not(.sd-btn) { color: var(--puncc-teal); }
+.rst-content a.reference:not(.sd-btn):hover { text-decoration: underline; }
+.rst-content :is(figure, .figure) { margin: 1.5em auto; }
+.rst-content :is(figure, .figure) figcaption { color: #495e69; }
+.rst-content img.align-center { margin: 1.4em auto; }
+/* Use the wordmark as the visual title while keeping the page heading. */
+#welcome-to-puncc > h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+.rst-content img.puncc-logo {
+    display: block;
+    width: min(100%, 440px);
+    margin: 0 auto;
+    transform: translateX(7%); /* Account for the banner's transparent padding. */
+}
+.puncc-start { display: flex; flex-wrap: wrap; justify-content: center; gap: .75rem; }
+.rst-content .puncc-start p { margin: 0; }
+.puncc-gallery {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+    gap: 1.4rem;
+}
+.rst-content .puncc-gallery p { margin: 0; }
+.rst-content .puncc-gallery img { width: 100%; display: block; margin-bottom: .5rem; }
+.rst-content .puncc-credit p { color: #496372; font-size: .85rem; margin-top: 1rem; }
+
+/* Long signatures and method names should wrap without widening the page. */
+.rst-content dl dt, .rst-content td code.literal { overflow-wrap: anywhere; }
+.rst-content .wy-table-responsive table td { white-space: normal; }
+
+@media (max-width: 768px) {
+    .wy-nav-content { padding: 1.25em; }
+    .rst-content h1 { font-size: 1.65em; }
+}

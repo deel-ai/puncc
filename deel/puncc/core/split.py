@@ -56,13 +56,10 @@ class SplitConformalPredictor(ConformalPredictor):
     construct conformal prediction sets.
 
     Args:
-        model (Predictor | PredictorLike): underlying model
-        nc_score_function (NCScoreFunction): function to used to compute non conformity scores from the model
-        predictions and the true labels.
-        pred_set_function (PredSetFunction): function to build a prediction set from the model prediction and a non
-        conformity score threshold.
-        fit_function (Callable[[Predictor, Iterable[Any], TensorLike], Predictor], optional): Optional function that
-        trains the model. Defaults to None.
+        model: Callable or estimator providing the base predictions.
+        nc_score_function: Compute nonconformity scores from predictions and targets.
+        pred_set_function: Construct sets from predictions and a score threshold.
+        fit_function: Optional function for fitting the underlying model.
     """
 
     __slots__ = (

@@ -34,21 +34,10 @@ from matplotlib.lines import Line2D
 from PIL import Image
 from PIL import ImageDraw
 
-SMALL_SIZE = 8
-MEDIUM_SIZE = 10
-BIGGER_SIZE = 12
-LARGE_SIZE = 15
-HUGE_SIZE = 16
-
-custom_rc_params = {
-    "font.family": "serif",
-    "ytick.labelsize": BIGGER_SIZE,
-    "xtick.labelsize": BIGGER_SIZE,
-    "axes.labelsize": LARGE_SIZE,
-    "legend.fontsize": LARGE_SIZE,
-    "axes.titlesize": HUGE_SIZE,
-    "lines.linewidth": 2,
-}
+_INK = "#19384b"
+_TEAL = "#096e67"
+_MINT = "#b8e4d8"
+_RUST = "#bb482c"
 
 
 def plot_prediction_intervals(  # pylint: disable=too-many-branches
@@ -62,18 +51,19 @@ def plot_prediction_intervals(  # pylint: disable=too-many-branches
 ) -> matplotlib.axes.Axes:
     """Plot prediction intervals whose bounds are given by `y_pred_lower` and
     `y_pred_upper`. True and predicted (if provided) point values are also
-    displayed.
+    displayed. Circles mark covered observations and crosses mark misses.
+    Pass ``None`` for both bounds to plot observations without intervals.
 
-    :param ndarray y_true: true output values.
-    :param ndarray y_pred_lower: lower bounds of the prediction intervals.
-    :param ndarray y_pred_upper: upper bounds of the prediction intervals.
-    :param ndarray, optional X: abscisse vector.
-    :param ndarray, optional y_pred: predicted values.
-    :param matplotlib.axes.Axes, optional ax: plot using the provided axis.
+    :param y_true: true output values.
+    :param y_pred_lower: lower bounds of the prediction intervals.
+    :param y_pred_upper: upper bounds of the prediction intervals.
+    :param X: Optional horizontal coordinates.
+    :param y_pred: predicted values.
+    :param ax: plot using the provided axis.
         Otherwise, a new figure is created and the corresponding axis is
         returned as output.
-    :param fig_kw: all additional keyword arguments are passed to the
-        pyplot.figure call.
+    :param fig_kw: ``figsize`` sets the size of a new figure, ``title`` sets
+        the title prefix and ``loc`` selects the legend position.
 
     :returns: updated axis if `ax` provided. Otherwise a new figure is created
         and the corresponding axis is returned as output
@@ -99,7 +89,7 @@ def plot_prediction_intervals(  # pylint: disable=too-many-branches
 
         # Plot the prediction interval. The optional argument "y_pred" is
         # provided and the prediction is displayed.
-        # Additionnaly, two keyword arguments "figsize" and "loc" are given to
+        # Additionally, two keyword arguments "figsize" and "loc" are given to
         # configure the figure.
         ax = plot_prediction_intervals(
         y_true=y,
@@ -156,25 +146,19 @@ def plot_prediction_intervals(  # pylint: disable=too-many-branches
 
     """
 
-    # Initialisation
-    current_rcparams = None
-
-    # Figure size configuration
-    if "figsize" in fig_kw.keys():
-        figsize = fig_kw["figsize"]
-    else:
-        figsize = (15, 6)
-
-    # Create new figure and ax if None provided
     if ax is None:
-        _, ax = plt.subplots(figsize=figsize)
-        # Before changing rcparams, save old config to restablish is later
-        restablish_rcparams = True
-        current_rcparams = dict(matplotlib.rcParams)
-        # Custom matplotlib style sheet
-        matplotlib.rcParams.update(custom_rc_params)
-    else:
-        restablish_rcparams = False
+        _, ax = plt.subplots(
+            figsize=fig_kw.get("figsize", (10.5, 5.3)), constrained_layout=True
+        )
+
+    # Style only this panel, including when it belongs to a caller's figure.
+    ax.set_facecolor("white")
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.spines[["bottom", "left"]].set_color("#becdcf")
+    ax.tick_params(length=0, colors="#496372", labelsize=11)
+    ax.set_axisbelow(True)
+    ax.grid(False, axis="x")
+    ax.grid(True, axis="y", color="#e5edeb", linestyle="-", linewidth=0.8)
 
     # X handler
     if X is None:
@@ -192,102 +176,55 @@ def plot_prediction_intervals(  # pylint: disable=too-many-branches
         if y_pred_upper is not None:
             y_pred_upper = y_pred_upper[sorted_idx]
 
-    # Checks if user is plotting an interval
-    plot_interval = False
-    if (y_pred_upper is not None) and (y_pred_lower is not None):
-        plot_interval = True
-
-    # Coverage count
+    plot_interval = y_pred_upper is not None and y_pred_lower is not None
     if plot_interval:
         miscoverage = (y_true > y_pred_upper) | (y_true < y_pred_lower)
-    else:  # No interval given, so no miscoverage
-        miscoverage = np.array([False for _ in range(len(y_true))])
+        ax.fill_between(
+            X, y_pred_lower, y_pred_upper, color=_MINT, label="Prediction interval"
+        )
+    else:
+        miscoverage = np.zeros(len(y_true), dtype=bool)
 
-    # Colors
-    inside_color = "#2e7d32"
-    outside_color = "#c62828"
-    interval_color = "#1565c0"
-    pred_color = "#212121"
+    if y_pred is not None:
+        ax.plot(X, y_pred, color=_INK, label="Prediction", linewidth=2)
 
     # plot observations inside PI
-    label = "Observation (inside PI)" if plot_interval else "Observation"
     ax.scatter(
         X[~miscoverage],
         y_true[~miscoverage],
-        color=inside_color,
+        color=_TEAL,
         marker="o",
-        s=18,
-        alpha=0.8,
-        label=label,
-        zorder=20,
+        s=34,
+        edgecolors="white",
+        linewidths=0.8,
+        label="Covered" if plot_interval else "Observation",
+        zorder=3,
     )
 
     if plot_interval:
-        # Plot observations outside PI
-        label = "Observation (outside PI)"
-
         ax.scatter(
             X[miscoverage],
             y_true[miscoverage],
-            color=outside_color,
-            marker="o",
-            s=24,
-            alpha=0.9,
-            label=label,
-            zorder=20,
+            color=_RUST,
+            marker="x",
+            s=55,
+            linewidths=2.5,
+            label="Not covered",
+            zorder=4,
         )
 
-        # plot interval
-        ax.plot(
-            X,
-            y_pred_upper,
-            "--",
-            color=interval_color,
-            linewidth=1.2,
-            alpha=0.85,
-        )
-        ax.plot(
-            X,
-            y_pred_lower,
-            "--",
-            color=interval_color,
-            linewidth=1.2,
-            alpha=0.85,
-        )
-        ax.fill_between(
-            x=X,
-            y1=y_pred_upper,
-            y2=y_pred_lower,
-            alpha=0.18,
-            fc=interval_color,
-            ec="None",
-            label="Prediction Interval",
-        )
-
-    if y_pred is not None:
-        ax.plot(X, y_pred, color=pred_color, label="Prediction", linewidth=1.8)
-
-    # Empirical coverage in title (if interval is available)
+    title = fig_kw.get("title", "Prediction Intervals")
     if plot_interval and len(y_true) > 0:
         coverage = 1 - np.mean(miscoverage)
-        if "title" in fig_kw.keys():
-            title = f"{fig_kw['title']} | coverage={coverage:.3f}"
-        else:
-            title = f"Prediction Intervals | coverage={coverage:.3f}"
-        ax.set_title(title)
-    elif "title" in fig_kw.keys():
-        ax.set_title(fig_kw["title"])
+        title = f"{title} | coverage={coverage:.3f}"
+    if plot_interval or "title" in fig_kw:
+        ax.set_title(title, color=_INK, fontsize=14, pad=12)
 
-    ax.set_xlabel("X")
-    ax.set_ylabel("Y")
-    ax.grid(True, alpha=0.25, linestyle="--", linewidth=0.6)
-
-    if "loc" not in fig_kw.keys():
-        loc = "upper left"
-    else:
-        loc = fig_kw["loc"]
-
-    ax.legend(loc=loc, frameon=True, facecolor="white", framealpha=0.9)
+    ax.set_xlabel("X", color=_INK, fontsize=12)
+    ax.set_ylabel("Y", color=_INK, fontsize=12)
+    ax.legend(
+        loc=fig_kw.get("loc", "best"), frameon=False, labelcolor=_INK, fontsize=11
+    )
 
     # Set x limits
     int_size = X[-1] - X[0]
@@ -305,10 +242,6 @@ def plot_prediction_intervals(  # pylint: disable=too-many-branches
     y_pad = 0.03 * y_span if y_span > 0 else 1.0
     ax.set_ylim(y_min - y_pad, y_max + y_pad)
 
-    # restablish rcparams
-    if current_rcparams is not None and restablish_rcparams:
-        matplotlib.rcParams.update(current_rcparams)
-
     return ax
 
 
@@ -318,7 +251,7 @@ def draw_bounding_box(
     label: Optional[str] = "",
     image: Optional[PIL.Image.Image] = None,
     image_path: Optional[str] = None,
-    color: Optional[str] = "red",
+    color: Optional[str] = _TEAL,
     legend: Optional[str] = "",
     show: Optional[bool] = False,
 ):
@@ -378,7 +311,7 @@ def draw_bounding_box(
         plt.imshow(im)
         plt.xticks([])
         plt.yticks([])
-        if len(im.custom_lines) > 0:
+        if getattr(im, "custom_lines", None):
             _ = plt.legend(
                 im.custom_lines,
                 im.legends,

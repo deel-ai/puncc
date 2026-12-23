@@ -87,7 +87,7 @@ class CRC(ConformalPredictor, Generic[TPrediction, TTarget, TConformalPrediction
             A ValueError is raised if neither is provided.
         fit_function: Optional custom function used to fit the predictive model.
         optimizer: Scalar optimizer used to calibrate the postprocessing parameter.
-            Defaults to :class:`BinarySearchOptimizer`.
+            Defaults to :class:`~deel.puncc.optimization.BinarySearchOptimizer`.
         lambda_bounds: Lower and upper bounds of the parameter search interval.
 
     Notes:

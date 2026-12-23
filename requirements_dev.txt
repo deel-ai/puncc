@@ -7,10 +7,7 @@ pytest
 pytest-cov
 black
 pre-commit
-sphinx
-sphinx-rtd-theme
-sphinx-autodoc-typehints
-sphinxcontrib-bibtex
+.[docs]
 tensorflow >= 2.16.1
 scikit-learn>=1.5.0
 torch

@@ -1,6 +1,6 @@
 .PHONY: help prepare-dev install-user test test-all \
         test-numpy test-tensorflow test-torch test-jax \
-        doc check_all updatetools
+        doc doc-check check_all updatetools
 
 .DEFAULT_GOAL := help
 
@@ -26,6 +26,8 @@ help:
 	@echo "       run tests on JAX using tox"
 	@echo "make doc"
 	@echo "       build Sphinx documentation"
+	@echo "make doc-check"
+	@echo "       build documentation and check examples and notebooks"
 	@echo "make check_all"
 	@echo "       check all files using pre-commit"
 	@echo "make updatetools"
@@ -34,14 +36,14 @@ help:
 prepare-dev:
 	$(PYTHON) -m venv puncc-dev-env
 	. puncc-dev-env/bin/activate && python -m pip install --upgrade pip
-	. puncc-dev-env/bin/activate && python -m pip install -e ".[dev,numpy,sklearn]"
+	. puncc-dev-env/bin/activate && python -m pip install -e ".[dev,docs,numpy,sklearn]"
 	. puncc-dev-env/bin/activate && pre-commit install
 	. puncc-dev-env/bin/activate && pre-commit install-hooks
 
 install-user:
 	$(PYTHON) -m venv puncc-user-env
 	. puncc-user-env/bin/activate && python -m pip install --upgrade pip
-	. puncc-user-env/bin/activate && python -m pip install -e ".[interactive,numpy]"
+	. puncc-user-env/bin/activate && python -m pip install -e ".[interactive,numpy,sklearn]"
 	. puncc-user-env/bin/activate && python -m ipykernel install --user --name=puncc-user-env
 
 check_all:
@@ -65,8 +67,18 @@ test-torch:
 test-jax:
 	$(PYTHON) -m tox -e backend-jax
 
+DOC_BUILD ?= docs/build
+SPHINX = $(PYTHON) -m sphinx -E -n -W --keep-going
+
+doc doc-check: export KERAS_BACKEND = numpy
+doc doc-check: export MPLBACKEND = Agg
+
 doc:
-	. puncc-dev-env/bin/activate && $(MAKE) -C docs clean html
+	$(SPHINX) -b html docs $(DOC_BUILD)/html
+
+doc-check: doc
+	$(SPHINX) -b doctest docs $(DOC_BUILD)/doctest
+	$(PYTHON) docs/check_notebooks.py
 
 updatetools:
 	. puncc-dev-env/bin/activate && pre-commit autoupdate
